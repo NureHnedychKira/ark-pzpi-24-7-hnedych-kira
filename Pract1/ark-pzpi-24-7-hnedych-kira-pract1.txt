@@ -1,0 +1,244 @@
+Харківський національний університет радіоелектроніки
+Факультет комп'ютерних наук
+Катедра програмної інженерії
+
+
+
+
+
+ЗВІТ
+до практичного завдання № 1
+з дисципліни «Аналіз та рефакторинґ коду»
+на тему: «Правила оформлення програмного коду у мові програмування Python»
+
+
+
+
+Виконала ст. гр. ПЗПІ-24-7 Гнедич Кіра	Перевірив ст. викладач катедри ПІ Сокорчук Ігор Петрович
+
+
+
+
+
+
+
+
+
+Харків 2026
+
+1 ІСТОРІЯ ЗМІН
+№	Дата	Версія звіту	Опис змін та виправлень
+1	24.11.2026	0.1	Створено базову структуру звіту та підготовлено приклади коду Python
+2	07.12.2026	1.0	Додано слайди презентації, висновки та фінальне оформлення звіту
+
+2 ЗАВДАННЯ
+     Метою практичного завдання є вивчення офіційних рекомендацій щодо написання читабельного та підтримуваного програмного коду мовою Python (PEP 8, PEP 20, PEP 257, PEP 484), аналіз типових помилок оформлення на практичному прикладі, ознайомлення з інструментами автоматичної перевірки якості коду та підготовка звіту й презентації українською мовою відповідно до вимог ДСТУ 3008:2015.
+
+3 ОПИС ВИКОНАНОЇ РОБОТИ
+     3.1 Особливості синтаксису та стандарт PEP 8
+     У командній розробці наявний код читають і супроводжують значно частіше, ніж пишуть новий. У Python вимога до зрозумілості закріплена безпосередньо у філософії мови PEP 20 («The Zen of Python»), яка підкреслює, що читабельність має значення, а явні конструкції завжди кращі за неявні.
+     Головним нормативним документом зі стилю є PEP 8. На відміну від мов із фігурними дужками, у Python відступи визначають структуру блоків програми. Стандарт вимагає використовувати рівно 4 пробіли на кожен рівень вкладеності та забороняє змішувати пробіли з табуляцією. Рекомендована довжина рядка становить до 79 символів (72 для коментарів), хоча на практиці також часто застосовують ліміт 88 символів, прийнятий у форматері Black. Класи та функції верхнього рівня відокремлюють двома порожніми рядками, а методи всередині класу одним. Навколо бінарних операторів ставлять по одному пробілу, тоді як усередині дужок зайвих пробілів не допускають.
+     На рівні організації проєкту поширеним підходом є схема src-layout: вихідні пакети зберігаються у каталозі src/, модульні тести виносяться в tests/, а конфігурація залежностей і лінтерів зосереджена у файлі pyproject.toml. Інструкції import розташовують на початку файлу по одній на рядок у трьох групах: стандартна бібліотека, сторонні пакети та локальні модулі. Імпорту через зірочку (from module import *) уникають, щоб не створювати конфліктів імен.
+     3.2 Іменування, типізація та документування в Python
+     Послідовне іменування сутностей дозволяє розуміти призначення коду без надлишкових пояснень. За PEP 8 змінні, функції, методи й модулі записують у стилі snake_case, класи та власні винятки у стилі CapWords (PascalCase), а константи рівня модуля великими літерами у стилі UPPER_SNAKE_CASE. Одне провідне підкреслення (_extract_words) вказує на внутрішній метод, не призначений для зовнішнього виклику, а подвійні підкреслення (__init__) зарезервовані для службових методів мови. Усі числові літерали з неочевидним змістом («магічні числа») виносять у константи, а однобуквених імен l, O, I уникають.
+     Однорядкові коментарі (#) доречні тоді, коли потрібно пояснити причину нестандартного рішення, а не переказати синтаксис. Застарілі закоментовані фрагменти коду потрібно видаляти. Для формальної документації модулів, класів і публічних методів застосовують docstrings за PEP 257 (наприклад, у стилі Google із секціями Args, Returns, Raises). У сучасному Python їх поєднують з анотаціями типів PEP 484 і PEP 604 (str | None, Iterable[str]), що покращує автодоповнення в IDE та дозволяє виявляти несумісність типів ще до запуску програми.
+     3.3 Практична демонстрація дотримання стандартів
+     Для наочної перевірки розглянутих правил підготовлено модуль підрахунку базових метрик тексту у двох варіантах (Додаток В). Початкова реалізація (before_pep8.py) містить типові помилки: об'єднання двох імпортів в одному рядку, порушення стилю імен (клас textStat, метод Calc, незрозумілі змінні sw і ws), небезпечний мутабельний аргумент за замовчуванням sw=[], неідіоматичні перевірки t == None та ign == True, магічні числа 3 і 200, відсутність пробілів навколо операторів, анотацій типів і документації.
+     У переробленому модулі (after_pep8.py) ці недоліки усунено: магічні числа винесено в константи MIN_WORD_LENGTH та AVERAGE_READING_WPM, мутабельний список за замовчуванням замінено на None, замість неструктурованого словника з однобуквеними ключами введено незмінний dataclass TextMetrics, а обробку розділено на два зрозумілі внутрішні методи _normalize_stop_words() та _extract_words(). Коректність роботи підтверджено модульними тестами (test_after_pep8.py).
+     3.4 Засоби підтримки якості коду та тестування
+     Щоб правила оформлення не порушувалися під час командної розробки, перевірки автоматизують. В екосистемі Python провідну роль відіграють Ruff (швидкий лінтер і форматер для перевірки PEP 8, порядку імпортів та типових помилок), Black (автоформатер із фіксованими правилами), Flake8 і Pylint (аналіз складності коду), а також Mypy та Pyright для статичної перевірки типів. Локально ці інструменти підключають через Git-хуки pre-commit, а в репозиторії через GitHub Actions.
+     Паралельно з аналізаторами використовують модульне тестування (unittest або pytest) за циклом розробки через тестування TDD (Red, Green, Refactor). Налаштування інструментів зручно зберігати в одному файлі pyproject.toml, наприклад:
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+4 ВИСНОВКИ
+     У результаті виконання практичного завдання досліджено стандарти оформлення програмного коду в мові Python, зокрема PEP 8, PEP 20, PEP 257 і PEP 484. Розглянуто вимоги до значущих відступів, довжини рядків, організації проєкту за схемою src-layout, правил іменування, документування та статичної типізації.
+     Практичне перероблення модуля аналізу тексту показало, що дотримання стандартів і використання ідіом Python допомагає позбутися прихованих помилок на кшталт мутабельних аргументів за замовчуванням і робить код легким для тестування. Поєднання інструментів Ruff, Black, Mypy та модульних тестів забезпечує стабільну якість кодової бази в процесі розвитку проєкту.
+
+5 ВИКОРИСТАНІ ДЖЕРЕЛА
+1. Van Rossum G., Warsaw B., Coghlan A. PEP 8: Style Guide for Python Code. URL: https://peps.python.org/pep-0008/ (дата звернення: 05.12.2026).
+2. Peters T. PEP 20: The Zen of Python. URL: https://peps.python.org/pep-0020/ (дата звернення: 05.12.2026).
+3. Goodger D., Van Rossum G. PEP 257: Docstring Conventions. URL: https://peps.python.org/pep-0257/ (дата звернення: 05.12.2026).
+4. Van Rossum G., Lehtosalo J., Langa Ł. PEP 484: Type Hints. URL: https://peps.python.org/pep-0484/ (дата звернення: 05.12.2026).
+5. Martin R. C. Clean Code: A Handbook of Agile Software Craftsmanship. Upper Saddle River, NJ : Prentice Hall, 2008. 464 p.
+6. Ramalho L. Fluent Python: Clear, Concise, and Effective Programming. 2nd ed. Sebastopol, CA : O'Reilly Media, 2022. 1012 p.
+7. Ruff Documentation. URL: https://docs.astral.sh/ruff/ (дата звернення: 05.12.2026).
+8. Mypy Documentation. URL: https://mypy.readthedocs.io/ (дата звернення: 05.12.2026).
+
+ДОДАТОК А
+Відеозапис
+Відеозапис доповіді на тему «Правила оформлення програмного коду у мові програмування Python»: [посилання на відео YouTube]
+Хронологічний опис відеозапису:
+[додати після запису відео]
+
+ДОДАТОК Б
+Слайди презентації
+
+Рисунок Б.1 — Титульний слайд презентації
+
+Рисунок Б.2 — План доповіді
+
+
+Рисунок Б.3 — Філософія Python і стандарт PEP 8
+
+Рисунок Б.4 — Відступи, довжина рядків та організація файлів
+
+
+Рисунок Б.5 — Іменування та робота з константами
+
+Рисунок Б.6 — Типізація (PEP 484) і документування (PEP 257)
+
+
+Рисунок Б.7 — Розбір неоформленого коду (before_pep8.py)
+
+Рисунок Б.8 — Приведення коду до стандартів (after_pep8.py)
+
+
+Рисунок Б.9 — Автоматична перевірка стилю: Ruff, Black, Mypy
+
+Рисунок Б.10 — Конфігурація pyproject.toml та модульні тести
+
+
+Рисунок Б.11 — Підсумки
+
+Рисунок Б.12 — Список джерел
+
+ДОДАТОК В
+Програмний код
+В.1 Початкова версія модуля з порушеннями стилю (before_pep8.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Pract1/ark-pzpi-24-7-hnedych-kira-pract1/before_pep8.py
+ 1  import re, math
+ 2  
+ 3  class textStat:
+ 4      def Calc(self,t,sw=[],ign=True):
+ 5          if t == None or len(t)==0: return {'w':0,'u':0,'m':0}
+ 6          ws=re.findall(r'[A-Za-zА-Яа-яІіЇїЄє]+',t)
+ 7          res=[]
+ 8          for x in ws:
+ 9              if ign==True: x=x.lower()
+10              if len(x)>=3 and x not in sw:
+11                  res.append(x)
+12          cnt=len(res)
+13          uniq=len(set(res))
+14          mins=math.ceil(cnt/200) if cnt>0 else 0
+15          return {'w':cnt,'u':uniq,'m':mins}
+
+В.2 Перероблена версія з урахуванням стандартів Python (after_pep8.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Pract1/ark-pzpi-24-7-hnedych-kira-pract1/after_pep8.py
+ 1  """Модуль підрахунку базових метрик тексту з дотриманням PEP 8, PEP 257 та PEP 484."""
+ 2  
+ 3  import math
+ 4  import re
+ 5  from collections.abc import Iterable
+ 6  from dataclasses import dataclass
+ 7  
+ 8  MIN_WORD_LENGTH = 3
+ 9  AVERAGE_READING_WPM = 200
+10  WORD_PATTERN = re.compile(r"[A-Za-zА-Яа-яІіЇїЄє]+")
+11  
+12  
+13  @dataclass(frozen=True)
+14  class TextMetrics:
+15      """Результат підрахунку базових характеристик тексту."""
+16  
+17      word_count: int
+18      unique_word_count: int
+19      estimated_read_minutes: int
+20  
+21  
+22  class TextAnalyzer:
+23      """Аналізатор тексту для обчислення кількості слів і часу читання."""
+24  
+25      def analyze(
+26          self,
+27          text: str | None,
+28          stop_words: Iterable[str] | None = None,
+29          ignore_case: bool = True,
+30      ) -> TextMetrics:
+31          """Обчислює базові метрики тексту з урахуванням стоп-слів.
+32  
+33          Args:
+34              text: Вхідний текст для аналізу.
+35              stop_words: Колекція слів, які потрібно виключити з підрахунку.
+36              ignore_case: Чи зводити слова до нижнього регістру.
+37  
+38          Returns:
+39              Об'єкт TextMetrics із кількістю слів, унікальних слів і хвилин читання.
+40          """
+41          if not text:
+42              return TextMetrics(0, 0, 0)
+43  
+44          excluded = self._normalize_stop_words(stop_words, ignore_case)
+45          words = self._extract_words(text, excluded, ignore_case)
+46          total = len(words)
+47          minutes = math.ceil(total / AVERAGE_READING_WPM) if total else 0
+48  
+49          return TextMetrics(
+50              word_count=total,
+51              unique_word_count=len(set(words)),
+52              estimated_read_minutes=minutes,
+53          )
+54  
+55      @staticmethod
+56      def _normalize_stop_words(
+57          stop_words: Iterable[str] | None,
+58          ignore_case: bool,
+59      ) -> set[str]:
+60          """Перетворює стоп-слова на множину для швидкої перевірки."""
+61          if stop_words is None:
+62              return set()
+63          return {word.lower() if ignore_case else word for word in stop_words}
+64  
+65      @staticmethod
+66      def _extract_words(
+67          text: str,
+68          excluded: set[str],
+69          ignore_case: bool,
+70      ) -> list[str]:
+71          """Виділяє слова достатньої довжини без стоп-слів."""
+72          raw_words = WORD_PATTERN.findall(text)
+73          normalized = [word.lower() if ignore_case else word for word in raw_words]
+74          return [
+75              word
+76              for word in normalized
+77              if len(word) >= MIN_WORD_LENGTH and word not in excluded
+78          ]
+
+В.3 Модульні тести перевірки коректності (test_after_pep8.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Pract1/ark-pzpi-24-7-hnedych-kira-pract1/test_after_pep8.py
+ 1  """Модульні тести для перевірки коректності класу TextAnalyzer."""
+ 2  
+ 3  import unittest
+ 4  
+ 5  from after_pep8 import TextAnalyzer, TextMetrics
+ 6  
+ 7  
+ 8  class TestTextAnalyzer(unittest.TestCase):
+ 9      """Перевірка основних сценаріїв аналізу тексту."""
+10  
+11      def setUp(self) -> None:
+12          self.analyzer = TextAnalyzer()
+13  
+14      def test_analyze_with_stop_words(self) -> None:
+15          sample = "Python це мова програмування. Python зручний для аналізу коду."
+16          result = self.analyzer.analyze(sample, stop_words=["для"])
+17          self.assertEqual(
+18              result,
+19              TextMetrics(word_count=7, unique_word_count=6, estimated_read_minutes=1),
+20          )
+21  
+22      def test_analyze_empty_input(self) -> None:
+23          self.assertEqual(self.analyzer.analyze(""), TextMetrics(0, 0, 0))
+24          self.assertEqual(self.analyzer.analyze(None), TextMetrics(0, 0, 0))
+25  
+26  
+27  if __name__ == "__main__":
+28      unittest.main()

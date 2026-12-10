@@ -1,0 +1,363 @@
+Харківський національний університет радіоелектроніки
+Факультет комп'ютерних наук
+Катедра програмної інженерії
+
+
+
+
+
+ЗВІТ
+до практичного завдання № 2
+з дисципліни «Аналіз та рефакторинґ коду»
+на тему: «Методи рефакторингу коду програмного забезпечення: Remove Parameter, Hide Method, Consolidate Duplicate Conditional Fragments»
+
+
+
+
+Виконала ст. гр. ПЗПІ-24-7 Гнедич Кіра	Перевірив ст. викладач катедри ПІ Сокорчук Ігор Петрович
+
+
+
+
+
+
+
+
+
+Харків 2026
+
+1 ІСТОРІЯ ЗМІН
+№	Дата	Версія звіту	Опис змін та виправлень
+1	01.12.2026	0.1	Проведено рефакторинг прикладів коду та описано обрані методи
+2	07.12.2026	1.0	Доповнено звіт презентацією, тестами, висновками та оформлено за ДСТУ
+
+2 ЗАВДАННЯ
+     Метою практичного завдання є вивчення та практичне застосування трьох методів рефакторингу з книги Мартіна Фаулера «Refactoring. Improving the Design of Existing Code»: Remove Parameter, Hide Method та Consolidate Duplicate Conditional Fragments. Необхідно підготувати приклади коду мовою Python до та після змін, перевірити збереження зовнішньої поведінки тестами, створити презентацію на 12 слайдів та оформити звіт за вимогами ДСТУ 3008:2015.
+
+3 ОПИС ВИКОНАНОЇ РОБОТИ
+     3.1 Спрощення сигнатури: видалення зайвих параметрів (Remove Parameter)
+     У процесі розвитку програмних проєктів внутрішня структура коду поступово ускладнюється, і в ньому з'являються ознаки погіршення проєктування («запахи коду»). Рефакторинг дозволяє системно прибирати такі недоліки без зміни зовнішньої поведінки системи. Одним із поширених недоліків є параметри методів, які втратили актуальність після зміни бізнес-логіки, але залишилися у сигнатурі.
+     У початковій версії класу NotificationSender (Додаток В, підрозділ В.1) метод send_notification() приймає чотири параметри: recipient, message, retry_count і legacy_tag. Два останні аргументи ніде в тілі методу не використовуються, проте клієнтський код змушений щоразу передавати фіктивні значення на кшталт 0 та порожнього рядка. Після перевірки відсутності використання цих параметрів у методі й можливих підкласах їх видалено із сигнатури (підрозділ В.2), а точки виклику оновлено. У результаті кількість параметрів скоротилася вдвічі, а інтерфейс методу став зрозумілим з першого погляду.
+     3.2 Зменшення поверхні інтерфейсу: приховування допоміжних методів (Hide Method)
+     Коли клас надає назовні занадто багато публічних методів, серед яких є суто внутрішні допоміжні операції, сторонні модулі можуть почати залежати від деталей реалізації. Це обмежує свободу подальших змін і ускладнює супровід класу.
+     Подібна ситуація проілюстрована в класі ScheduleFormatter (підрозділ В.1), де окрім основного методу format_entry() публічно відкрито методи normalize_title(), build_time_window() та format_duration(), які викликаються лише всередині цього класу. Відповідно до методу Hide Method і конвенцій Python (PEP 8) у переробленому варіанті (підрозділ В.2) ці три методи переведено у категорію захищених за допомогою провідного підкреслення (_normalize_title, _build_time_window, _format_duration) та позначено як @staticmethod. Публічний інтерфейс класу зменшився з чотирьох методів до одного (-75%).
+     3.3 Усунення дублювання в розгалуженнях (Consolidate Duplicate Conditional Fragments)
+     Ще одним типовим джерелом технічного боргу є повторення однакових інструкцій у кожній гілці умовного оператора if / elif / else. Таке дублювання порушує принцип DRY і підвищує ризик того, що при зміні спільної операції розробник оновить не всі гілки.
+     У початковому класі ActionProcessor (підрозділ В.1) метод process_action() визначає статус і пріоритет залежно від ролі користувача, але в кожній із трьох гілок повністю повторює створення словника record, додавання його до списку self.history, інкремент лічильника self.processed_count і повернення результату. Застосування методу Consolidate Duplicate Conditional Fragments дозволило винести спільний блок коду за межі конструкції if / elif / else (підрозділ В.2). Обсяг методу скоротився з 37 до 20 рядків (-46%), а логіка вибору параметрів стала компактною та прозорою.
+     3.4 Перевірка коректності змін та підтримка в IDE
+     Ключовою умовою безпечного рефакторингу є підтвердження незмінності поведінки програми. Для всіх трьох розглянутих класів написано модульні тести еквівалентності на базі бібліотеки unittest (Додаток В, підрозділ В.3), які порівнюють результати та внутрішній стан початкових і відрефакторених версій на однакових наборах даних.
+     У щоденній розробці на Python такі перетворення зручно виконувати за підтримки IDE та статичних аналізаторів: у PyCharm команда Change Signature (Ctrl+F6) автоматично прибирає зайві параметри в усіх точках виклику, Rename (Shift+F6) безпечно оновлює посилання при приховуванні методів, а лінтер Ruff (правило ARG002) автоматично знаходить невикористовувані аргументи.
+Таблиця 3.1 — Зведені результати застосування методів рефакторингу
+Метод рефакторингу	Клас	Досягнуті зміни
+Remove Parameter	NotificationSender	Параметрів методу: 4 -> 2 (-50%)
+Hide Method	ScheduleFormatter	Публічних методів класу: 4 -> 1 (-75%)
+Consolidate Duplicate Conditional Fragments	ActionProcessor	Рядків методу: 37 -> 20 (-46%); дублювань: 3 -> 1
+
+
+4 ВИСНОВКИ
+     Під час виконання практичного завдання на прикладах мовою Python було досліджено та застосовано три методи рефакторингу з каталогу Мартіна Фаулера. Метод Remove Parameter дозволив очистити сигнатуру класу NotificationSender від двох невикористовуваних аргументів, Hide Method скоротив публічний інтерфейс ScheduleFormatter з чотирьох методів до одного, а Consolidate Duplicate Conditional Fragments повністю усунув дублювання коду в гілках класу ActionProcessor.
+     Проведене модульне тестування підтвердило збереження зовнішньої поведінки всіх трьох класів після перетворень. Поєднання покрокового рефакторингу з тестами еквівалентності та можливостями сучасних IDE дає змогу безпечно покращувати якість коду без ризику порушити роботу програми.
+
+5 ВИКОРИСТАНІ ДЖЕРЕЛА
+1. Fowler M. Refactoring: Improving the Design of Existing Code. Reading, MA : Addison-Wesley Professional, 1999. 464 p.
+2. Fowler M. Refactoring: Improving the Design of Existing Code. 2nd ed. Boston : Addison-Wesley Professional, 2018. 448 p.
+3. Martin R. C. Clean Code: A Handbook of Agile Software Craftsmanship. Upper Saddle River, NJ : Prentice Hall, 2008. 464 p.
+4. Refactoring.Guru : Каталог методів рефакторингу. URL: https://refactoring.guru/uk/refactoring (дата звернення: 05.12.2026).
+5. Martin Fowler's Catalog of Refactorings. URL: https://refactoring.com/catalog/ (дата звернення: 05.12.2026).
+6. JetBrains PyCharm Documentation : Code Refactoring. URL: https://www.jetbrains.com/help/pycharm/refactoring-source-code.html (дата звернення: 05.12.2026).
+
+ДОДАТОК А
+Відеозапис
+Відеозапис доповіді на тему «Методи рефакторингу коду програмного забезпечення»: [посилання на відео YouTube]
+Хронологічний опис відеозапису:
+[додати після запису відео]
+
+ДОДАТОК Б
+Слайди презентації
+
+Рисунок Б.1 — Титульний слайд презентації
+
+Рисунок Б.2 — Мета роботи та обрані методи рефакторингу
+
+
+Рисунок Б.3 — Remove Parameter: навіщо прибирати зайві аргументи
+
+Рисунок Б.4 — Remove Parameter: перетворення коду в Python
+
+
+Рисунок Б.5 — Hide Method: контроль публічного інтерфейсу класу
+
+Рисунок Б.6 — Hide Method: ізоляція допоміжних методів у Python
+
+
+Рисунок Б.7 — Consolidate Duplicate Conditional Fragments: усунення дублювання
+
+Рисунок Б.8 — Consolidate Duplicate Conditional Fragments: код до і після
+
+
+Рисунок Б.9 — Зведене порівняння змін по трьох методах
+
+Рисунок Б.10 — Верифікація поведінки тестами та інструменти IDE
+
+
+Рисунок Б.11 — Підсумки
+
+Рисунок Б.12 — Список джерел
+
+ДОДАТОК В
+Програмний код
+В.1 Початкові версії класів до рефакторингу (before_refactoring.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Pract2/ark-pzpi-24-7-hnedych-kira-pract2/before_refactoring.py
+ 1  """Початкові версії класів до застосування обраних методів рефакторингу."""
+ 2  
+ 3  
+ 4  class NotificationSender:
+ 5      """Приклад для Remove Parameter: retry_count і legacy_tag не використовуються."""
+ 6  
+ 7      def __init__(self, sender_name: str) -> None:
+ 8          self._sender_name = sender_name
+ 9          self.sent_messages: list[dict[str, str]] = []
+10  
+11      def send_notification(
+12          self,
+13          recipient: str,
+14          message: str,
+15          retry_count: int,
+16          legacy_tag: str = "",
+17      ) -> dict[str, str]:
+18          cleaned = message.strip()
+19          if not cleaned:
+20              raise ValueError("Текст сповіщення не може бути порожнім.")
+21          payload = {
+22              "from": self._sender_name,
+23              "to": recipient.strip(),
+24              "body": cleaned,
+25          }
+26          self.sent_messages.append(payload)
+27          return payload
+28  
+29  
+30  class ScheduleFormatter:
+31      """Приклад для Hide Method: допоміжні методи помилково відкриті у публічному API."""
+32  
+33      def format_entry(
+34          self,
+35          title: str,
+36          start_hour: int,
+37          start_minute: int,
+38          duration_minutes: int,
+39      ) -> str:
+40          clean_title = self.normalize_title(title)
+41          window = self.build_time_window(start_hour, start_minute, duration_minutes)
+42          duration_label = self.format_duration(duration_minutes)
+43          return f"{window} | {clean_title} ({duration_label})"
+44  
+45      def normalize_title(self, title: str) -> str:
+46          return " ".join(title.strip().split())
+47  
+48      def build_time_window(
+49          self,
+50          start_hour: int,
+51          start_minute: int,
+52          duration_minutes: int,
+53      ) -> str:
+54          total_start = start_hour * 60 + start_minute
+55          total_end = (total_start + duration_minutes) % (24 * 60)
+56          end_hour, end_minute = divmod(total_end, 60)
+57          return f"{start_hour:02d}:{start_minute:02d}-{end_hour:02d}:{end_minute:02d}"
+58  
+59      def format_duration(self, duration_minutes: int) -> str:
+60          hours, minutes = divmod(duration_minutes, 60)
+61          if hours and minutes:
+62              return f"{hours} год {minutes} хв"
+63          if hours:
+64              return f"{hours} год"
+65          return f"{minutes} хв"
+66  
+67  
+68  class ActionProcessor:
+69      """Приклад для Consolidate Duplicate Conditional Fragments: дублювання у гілках."""
+70  
+71      def __init__(self) -> None:
+72          self.history: list[dict[str, str]] = []
+73          self.processed_count: int = 0
+74  
+75      def process_action(self, role: str, action: str) -> dict[str, str]:
+76          if role == "admin":
+77              status = "approved"
+78              priority = "high"
+79              record = {
+80                  "role": role,
+81                  "action": action,
+82                  "status": status,
+83                  "priority": priority,
+84              }
+85              self.history.append(record)
+86              self.processed_count += 1
+87              return record
+88          elif role == "editor":
+89              status = "queued"
+90              priority = "medium"
+91              record = {
+92                  "role": role,
+93                  "action": action,
+94                  "status": status,
+95                  "priority": priority,
+96              }
+97              self.history.append(record)
+98              self.processed_count += 1
+99              return record
+100          else:
+101              status = "denied"
+102              priority = "low"
+103              record = {
+104                  "role": role,
+105                  "action": action,
+106                  "status": status,
+107                  "priority": priority,
+108              }
+109              self.history.append(record)
+110              self.processed_count += 1
+111              return record
+
+В.2 Оновлені версії класів після рефакторингу (after_refactoring.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Pract2/ark-pzpi-24-7-hnedych-kira-pract2/after_refactoring.py
+ 1  """Оновлені версії класів після застосування трьох методів рефакторингу."""
+ 2  
+ 3  
+ 4  class NotificationSender:
+ 5      """Після Remove Parameter: видалено невикористовувані параметри retry_count і legacy_tag."""
+ 6  
+ 7      def __init__(self, sender_name: str) -> None:
+ 8          self._sender_name = sender_name
+ 9          self.sent_messages: list[dict[str, str]] = []
+10  
+11      def send_notification(self, recipient: str, message: str) -> dict[str, str]:
+12          cleaned = message.strip()
+13          if not cleaned:
+14              raise ValueError("Текст сповіщення не може бути порожнім.")
+15          payload = {
+16              "from": self._sender_name,
+17              "to": recipient.strip(),
+18              "body": cleaned,
+19          }
+20          self.sent_messages.append(payload)
+21          return payload
+22  
+23  
+24  class ScheduleFormatter:
+25      """Після Hide Method: внутрішні методи приховано за конвенцією _method."""
+26  
+27      def format_entry(
+28          self,
+29          title: str,
+30          start_hour: int,
+31          start_minute: int,
+32          duration_minutes: int,
+33      ) -> str:
+34          clean_title = self._normalize_title(title)
+35          window = self._build_time_window(start_hour, start_minute, duration_minutes)
+36          duration_label = self._format_duration(duration_minutes)
+37          return f"{window} | {clean_title} ({duration_label})"
+38  
+39      @staticmethod
+40      def _normalize_title(title: str) -> str:
+41          return " ".join(title.strip().split())
+42  
+43      @staticmethod
+44      def _build_time_window(
+45          start_hour: int,
+46          start_minute: int,
+47          duration_minutes: int,
+48      ) -> str:
+49          total_start = start_hour * 60 + start_minute
+50          total_end = (total_start + duration_minutes) % (24 * 60)
+51          end_hour, end_minute = divmod(total_end, 60)
+52          return f"{start_hour:02d}:{start_minute:02d}-{end_hour:02d}:{end_minute:02d}"
+53  
+54      @staticmethod
+55      def _format_duration(duration_minutes: int) -> str:
+56          hours, minutes = divmod(duration_minutes, 60)
+57          if hours and minutes:
+58              return f"{hours} год {minutes} хв"
+59          if hours:
+60              return f"{hours} год"
+61          return f"{minutes} хв"
+62  
+63  
+64  class ActionProcessor:
+65      """Після Consolidate Duplicate Conditional Fragments: спільний код винесено за умову."""
+66  
+67      def __init__(self) -> None:
+68          self.history: list[dict[str, str]] = []
+69          self.processed_count: int = 0
+70  
+71      def process_action(self, role: str, action: str) -> dict[str, str]:
+72          if role == "admin":
+73              status = "approved"
+74              priority = "high"
+75          elif role == "editor":
+76              status = "queued"
+77              priority = "medium"
+78          else:
+79              status = "denied"
+80              priority = "low"
+81  
+82          record = {
+83              "role": role,
+84              "action": action,
+85              "status": status,
+86              "priority": priority,
+87          }
+88          self.history.append(record)
+89          self.processed_count += 1
+90          return record
+
+В.3 Тести перевірки еквівалентності поведінки (test_equivalence.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Pract2/ark-pzpi-24-7-hnedych-kira-pract2/test_equivalence.py
+ 1  """Тести перевірки еквівалентності поведінки до та після рефакторингу."""
+ 2  
+ 3  import unittest
+ 4  
+ 5  import after_refactoring as after
+ 6  import before_refactoring as before
+ 7  
+ 8  
+ 9  class TestRefactoringEquivalence(unittest.TestCase):
+10      """Порівнює результати роботи початкових і оновлених класів."""
+11  
+12      def test_remove_parameter(self) -> None:
+13          old_sender = before.NotificationSender("System")
+14          new_sender = after.NotificationSender("System")
+15  
+16          old_res = old_sender.send_notification("student@nure.ua", "  Готово  ", 0, "")
+17          new_res = new_sender.send_notification("student@nure.ua", "  Готово  ")
+18  
+19          self.assertEqual(old_res, new_res)
+20          self.assertEqual(old_sender.sent_messages, new_sender.sent_messages)
+21  
+22      def test_hide_method(self) -> None:
+23          old_fmt = before.ScheduleFormatter()
+24          new_fmt = after.ScheduleFormatter()
+25  
+26          self.assertEqual(
+27              old_fmt.format_entry("  Практичне   заняття  ", 10, 30, 95),
+28              new_fmt.format_entry("  Практичне   заняття  ", 10, 30, 95),
+29          )
+30  
+31      def test_consolidate_conditional_fragments(self) -> None:
+32          old_proc = before.ActionProcessor()
+33          new_proc = after.ActionProcessor()
+34  
+35          for role, action in [("admin", "publish"), ("editor", "edit"), ("guest", "delete")]:
+36              self.assertEqual(
+37                  old_proc.process_action(role, action),
+38                  new_proc.process_action(role, action),
+39              )
+40  
+41          self.assertEqual(old_proc.history, new_proc.history)
+42          self.assertEqual(old_proc.processed_count, new_proc.processed_count)
+43  
+44  
+45  if __name__ == "__main__":
+46      unittest.main()
