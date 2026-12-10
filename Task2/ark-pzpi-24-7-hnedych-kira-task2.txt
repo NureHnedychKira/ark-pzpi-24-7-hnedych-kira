@@ -1,0 +1,652 @@
+Харківський національний університет радіоелектроніки
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+
+
+
+
+
+ЗВІТ
+до лабораторної роботи № 2
+з дисципліни «Аналіз та рефакторинг коду програмного забезпечення»
+на тему: «Розробка бази даних для серверної частини програмної системи та прикладного програмного інтерфейсу (API)»
+
+
+
+
+
+Виконала ст. гр. ПЗПІ-24-7 Гнедич Кіра	Перевірив асистент кафедри ПІ Лапшин Д. Ю.
+
+
+
+
+
+Харків 2026
+
+ІСТОРІЯ ЗМІН
+Ім’я	Дата	Причина змін	Версія
+Гнедич Кіра	09.12.2026	Спроєктовано БД, реалізовано ORM-моделі та REST API, додано діаграми і тести	1.0
+
+
+1 ЗАВДАННЯ
+     Метою лабораторної роботи № 2 є розроблення архітектури серверної частини програмної системи для моніторингу здоров’я за допомогою носимих пристроїв (PulseLog), проєктування та реалізація реляційної бази даних із використанням ORM, створення прикладного програмного інтерфейсу (REST API) і його специфікації, а також перевірка коректності взаємодії серверної частини з базою даних і клієнтами.
+
+2 ОПИС ІНЖЕНЕРНИХ РІШЕНЬ
+     2.1 Архітектура серверної частини програмної системи
+     Серверна частина системи PulseLog побудована за багатошаровою клієнт-серверною архітектурою мовою Python 3.12+ із використанням фреймворку FastAPI. Логіку поділено на незалежні модулі з чітким розмежуванням відповідальності: конфігурація середовища (app/config.py), підключення до БД і фабрика сесій (app/database.py), криптографічний захист і JWT-автентифікація (app/security.py), об’єктно-реляційні моделі SQLAlchemy 2.0 (app/models.py), схеми валідації Pydantic v2 (app/schemas.py) та тематичні маршрутизатори REST API (app/routers/).
+     Для промислового зберігання даних у docker-compose.yml налаштовано PostgreSQL 16, а на рівні SQLAlchemy забезпечено сумісність із SQLite для швидкого локального запуску та ізольованих інтеграційних тестів. Усі часові мітки зберігаються у форматі UTC з інформацією про часовий пояс, а паролі користувачів хешуються алгоритмом bcrypt із випадковою сіллю.
+     2.2 UML-діаграма прецедентів для серверної частини
+     Основними акторами, які взаємодіють із серверною частиною, є зареєстрований користувач, носимий IoT-пристрій (ESP32), довірена особа (консультант із делегованим доступом) та адміністратор системи. Сценарії використання подано на рисунку 2.1.
+Рисунок 2.1 – UML-діаграма прецедентів серверної частини PulseLog
+     2.3 Проєктування бази даних (ER-діаграма та структура БД)
+     Модель даних охоплює дев’ять взаємопов’язаних сутностей, що повністю відображають предметну область персонального щоденника показників носимого пристрою, керування згодами GDPR, делегування доступу та системного аудиту. Концептуальну ER-діаграму наведено на рисунку 2.2, а фізичну діаграму структури БД із первинними й зовнішніми ключами зображено на рисунку 2.3.
+Рисунок 2.2 – ER-діаграма предметної області PulseLog
+Рисунок 2.3 – Діаграма структури бази даних PulseLog
+     Призначення таблиць бази даних:
+     – users: профілі користувачів, роль (user/admin), локаль (uk/en), часовий пояс та система одиниць вимірювання;
+     – gdpr_consents: журнал надання та відкликання згод на обробку персональних даних;
+     – wearable_devices: прив’язані носимі ESP32-пристрої, унікальний UID, версія прошивки, заряд і час останньої синхронізації;
+     – measurement_sessions: сеанси запису пульсу й активності з обчисленими підсумками (avg_bpm, min_bpm, max_bpm, avg_sqi, quality_flag);
+     – sensor_readings: сирі показники пульсу (bpm, ppg_raw), дані акселерометра IMU (accel_x, accel_y, accel_z), індекс якості контакту (sqi_score) та прапорець артефакту (is_artifact);
+     – daily_aggregates: добові зведені метрики користувача та кількість пропущених вікон вимірювання;
+     – wellbeing_entries: записи щоденника самопочуття (настрій, стрес, тривалість сну, нотатки) із необов’язковою прив’язкою до сеансу;
+     – access_grants: тимчасові дозволи на перегляд історії вимірювань для довіреної особи;
+     – audit_logs: журнал подій безпеки й адміністративних операцій.
+     Фрагменти програмного коду взаємодії з базою даних (app/database.py та app/models.py) наведено у Додатку А.
+     2.4 Специфікація розробленого REST API
+     Прикладний програмний інтерфейс реалізовано за архітектурним стилем REST із версіонуванням /api/v1/, обміном даними у форматі JSON (UTF-8) та автоматичною генерацією OpenAPI 3.1 специфікації (доступної за адресами /openapi.json та /docs). Перелік реалізованих кінцевих точок подано в таблиці 2.1.
+Таблиця 2.1 – Специфікація REST API серверної частини PulseLog
+Метод	Шлях (Endpoint)	Авторизація	Призначення	Коди відповіді
+GET	/health	Ні	Перевірка працездатності сервісу	200
+POST	/api/v1/auth/register	Ні	Реєстрація нового користувача та видача JWT	201, 409, 422
+POST	/api/v1/auth/login	Ні	Автентифікація за email і паролем	200, 401, 403
+GET	/api/v1/auth/me	Bearer JWT	Отримання профілю поточного користувача	200, 401
+PATCH	/api/v1/auth/me	Bearer JWT	Оновлення імені, мови, часового поясу й одиниць	200, 401, 422
+GET	/api/v1/consents	Bearer JWT	Перелік GDPR-згод користувача	200, 401
+POST	/api/v1/consents	Bearer JWT	Фіксація нової згоди на обробку даних	201, 401
+POST	/api/v1/consents/{id}/revoke	Bearer JWT	Відкликання наданої згоди	200, 404
+GET	/api/v1/devices	Bearer JWT	Перелік прив’язаних носимих пристроїв	200, 401
+POST	/api/v1/devices	Bearer JWT	Реєстрація нового пристрою ESP32	201, 409
+GET / PATCH / DELETE	/api/v1/devices/{id}	Bearer JWT	Перегляд, оновлення або видалення пристрою	200, 204, 404
+GET / POST	/api/v1/sessions	Bearer JWT	Перелік або створення сеансу вимірювання	200, 201, 404
+GET / PATCH / DELETE	/api/v1/sessions/{id}	Bearer JWT	Перегляд, оновлення статусу чи видалення сеансу	200, 204, 404
+POST	/api/v1/sessions/{id}/readings	Bearer JWT	Пакетне завантаження показників сенсорів і перерахунок метрик	201, 404, 422
+GET	/api/v1/sessions/{id}/readings	Bearer JWT	Отримання часового ряду показників сеансу	200, 404
+GET / POST	/api/v1/wellbeing	Bearer JWT	Перелік або додавання запису щоденника самопочуття	200, 201, 404
+PATCH / DELETE	/api/v1/wellbeing/{id}	Bearer JWT	Редагування або видалення запису самопочуття	200, 204, 404
+GET	/api/v1/aggregates	Bearer JWT	Отримання денних агрегатів показників	200, 401
+GET / POST	/api/v1/access-grants	Bearer JWT	Перелік або видача дозволу на перегляд історії	200, 201
+POST	/api/v1/access-grants/{id}/revoke	Bearer JWT	Відкликання делегованого доступу	200, 404
+
+     Фрагменти програмного коду обробки клієнтських запитів і пакетного прийому показників сенсорів (app/routers/sessions.py та app/main.py) наведено у Додатку Б.
+     2.5 Перевірка роботи серверної частини
+     Для автоматизованої перевірки взаємодії серверної частини з БД та клієнтами створено набір інтеграційних тестів у tests/test_api.py на базі pytest і FastAPI TestClient. Тести перевіряють доступність /health і OpenAPI-специфікації, реєстрацію, вхід, захист від дублювання email (HTTP 409), життєвий цикл GDPR-згод, прив’язку пристроїв, створення сеансу, пакетне завантаження sensor_readings із відсіюванням артефактів при перерахунку avg_bpm/min_bpm/max_bpm та оцінкою якості quality_flag, а також CRUD щоденника самопочуття й делегування доступу. Усі 5 тестових сценаріїв виконано успішно без помилок.
+
+3 ВИСНОВКИ
+     У межах лабораторної роботи № 2 спроєктовано та реалізовано серверну частину програмної системи для моніторингу здоров’я за допомогою носимих пристроїв (PulseLog). Побудовано UML-діаграму прецедентів, ER-діаграму та фізичну схему бази даних із дев’яти нормалізованих таблиць, реалізовано об’єктно-реляційне відображення на базі SQLAlchemy 2.0 та повноцінний REST API на FastAPI з JWT-автентифікацією й автоматичною специфікацією OpenAPI.
+     Коректність роботи ORM-шару, обмежень цілісності, пакетного прийому показників сенсорів (sensor_readings) та керування доступом підтверджено інтеграційними тестами pytest. Отримана архітектура готова до розширення розширеною бізнес-логікою та функціями адміністрування у лабораторній роботі № 3.
+
+4 ВИКОРИСТАНІ ДЖЕРЕЛА
+1. FastAPI Official Documentation. URL: https://fastapi.tiangolo.com/ (дата звернення: 09.12.2026).
+2. SQLAlchemy 2.0 ORM Documentation. URL: https://docs.sqlalchemy.org/en/20/ (дата звернення: 09.12.2026).
+3. Pydantic v2 Validation Documentation. URL: https://docs.pydantic.dev/latest/ (дата звернення: 09.12.2026).
+4. OpenAPI Specification 3.1.0. URL: https://spec.openapis.org/oas/latest.html (дата звернення: 09.12.2026).
+5. PostgreSQL 16 Documentation. URL: https://www.postgresql.org/docs/16/ (дата звернення: 09.12.2026).
+6. ДСТУ 3008:2015. Інформація та документація. Звіти у сфері науки і техніки. Структура та правила оформлювання. Київ : ДП «УкрНДНЦ», 2016. 31 с.
+
+ДОДАТОК А
+Логіка взаємодії серверної частини з базою даних (ORM)
+А.1 Модуль підключення до БД та управління сесіями (app/database.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Task2/ark-pzpi-24-7-hnedych-kira-task2/app/database.py
+  1 """Database engine, session factory, and declarative base."""
+  2 
+  3 from __future__ import annotations
+  4 
+  5 from collections.abc import Generator
+  6 
+  7 from sqlalchemy import create_engine
+  8 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+  9 
+ 10 from app.config import settings
+ 11 
+ 12 
+ 13 def _build_engine(database_url: str):
+ 14     """Create a SQLAlchemy engine compatible with PostgreSQL and SQLite."""
+ 15     connect_args = {}
+ 16     if database_url.startswith("sqlite"):
+ 17         connect_args["check_same_thread"] = False
+ 18     return create_engine(database_url, connect_args=connect_args, future=True)
+ 19 
+ 20 
+ 21 engine = _build_engine(settings.database_url)
+ 22 SessionLocal = sessionmaker(
+ 23     bind=engine,
+ 24     autoflush=False,
+ 25     autocommit=False,
+ 26     expire_on_commit=False,
+ 27     class_=Session,
+ 28 )
+ 29 
+ 30 
+ 31 class Base(DeclarativeBase):
+ 32     """Base class for all ORM models."""
+ 33 
+ 34 
+ 35 def get_db() -> Generator[Session, None, None]:
+ 36     """Provide a transactional database session per HTTP request."""
+ 37     db = SessionLocal()
+ 38     try:
+ 39         yield db
+ 40     finally:
+ 41         db.close()
+
+А.2 ORM-моделі сутностей бази даних (app/models.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Task2/ark-pzpi-24-7-hnedych-kira-task2/app/models.py
+  1 """SQLAlchemy 2.0 ORM models for the PulseLog health monitoring system."""
+  2 
+  3 from __future__ import annotations
+  4 
+  5 from datetime import date, datetime, timezone
+  6 
+  7 from sqlalchemy import (
+  8     Boolean,
+  9     Date,
+ 10     DateTime,
+ 11     Float,
+ 12     ForeignKey,
+ 13     Integer,
+ 14     String,
+ 15     Text,
+ 16     UniqueConstraint,
+ 17 )
+ 18 from sqlalchemy.orm import Mapped, mapped_column, relationship
+ 19 
+ 20 from app.database import Base
+ 21 
+ 22 
+ 23 def _utcnow() -> datetime:
+ 24     """Return timezone-aware current UTC timestamp."""
+ 25     return datetime.now(timezone.utc)
+ 26 
+ 27 
+ 28 class User(Base):
+ 29     """Registered platform user with localization and role settings."""
+ 30 
+ 31     __tablename__ = "users"
+ 32 
+ 33     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+ 34     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+ 35     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+ 36     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
+ 37     role: Mapped[str] = mapped_column(String(20), default="user", nullable=False)
+ 38     locale: Mapped[str] = mapped_column(String(10), default="uk", nullable=False)
+ 39     timezone_name: Mapped[str] = mapped_column(String(64), default="Europe/Kyiv", nullable=False)
+ 40     unit_system: Mapped[str] = mapped_column(String(16), default="metric", nullable=False)
+ 41     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+ 42     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+ 43 
+ 44     consents: Mapped[list[GdprConsent]] = relationship(
+ 45         back_populates="user",
+ 46         cascade="all, delete-orphan",
+ 47     )
+ 48     devices: Mapped[list[WearableDevice]] = relationship(
+ 49         back_populates="user",
+ 50         cascade="all, delete-orphan",
+ 51     )
+ 52     sessions: Mapped[list[MeasurementSession]] = relationship(
+ 53         back_populates="user",
+ 54         cascade="all, delete-orphan",
+ 55     )
+ 56     wellbeing_entries: Mapped[list[WellbeingEntry]] = relationship(
+ 57         back_populates="user",
+ 58         cascade="all, delete-orphan",
+ 59     )
+ 60     daily_aggregates: Mapped[list[DailyAggregate]] = relationship(
+ 61         back_populates="user",
+ 62         cascade="all, delete-orphan",
+ 63     )
+ 64     access_grants: Mapped[list[AccessGrant]] = relationship(
+ 65         back_populates="owner",
+ 66         cascade="all, delete-orphan",
+ 67     )
+ 68     audit_logs: Mapped[list[AuditLog]] = relationship(
+ 69         back_populates="user",
+ 70         cascade="all, delete-orphan",
+ 71     )
+ 72 
+ 73 
+ 74 class GdprConsent(Base):
+ 75     """Explicit user consent record for GDPR-compliant data processing."""
+ 76 
+ 77     __tablename__ = "gdpr_consents"
+ 78 
+ 79     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+ 80     user_id: Mapped[int] = mapped_column(
+ 81         ForeignKey("users.id", ondelete="CASCADE"),
+ 82         index=True,
+ 83         nullable=False,
+ 84     )
+ 85     consent_type: Mapped[str] = mapped_column(String(64), nullable=False)
+ 86     is_granted: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+ 87     granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+ 88     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+ 89 
+ 90     user: Mapped[User] = relationship(back_populates="consents")
+ 91 
+ 92 
+ 93 class WearableDevice(Base):
+ 94     """Paired ESP32 wearable device linked to a user profile."""
+ 95 
+ 96     __tablename__ = "wearable_devices"
+ 97 
+ 98     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+ 99     user_id: Mapped[int] = mapped_column(
+100         ForeignKey("users.id", ondelete="CASCADE"),
+101         index=True,
+102         nullable=False,
+103     )
+104     device_uid: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+105     name: Mapped[str] = mapped_column(String(120), nullable=False)
+106     firmware_version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
+107     battery_level: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+108     status: Mapped[str] = mapped_column(String(24), default="active", nullable=False)
+109     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+110     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+111 
+112     user: Mapped[User] = relationship(back_populates="devices")
+113     sessions: Mapped[list[MeasurementSession]] = relationship(
+114         back_populates="device",
+115         cascade="all, delete-orphan",
+116     )
+117 
+118 
+119 class MeasurementSession(Base):
+120     """Continuous pulse and motion recording session from a wearable."""
+121 
+122     __tablename__ = "measurement_sessions"
+123 
+124     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+125     user_id: Mapped[int] = mapped_column(
+126         ForeignKey("users.id", ondelete="CASCADE"),
+127         index=True,
+128         nullable=False,
+129     )
+130     device_id: Mapped[int] = mapped_column(
+131         ForeignKey("wearable_devices.id", ondelete="CASCADE"),
+132         index=True,
+133         nullable=False,
+134     )
+135     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+136     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+137     status: Mapped[str] = mapped_column(String(24), default="recording", nullable=False)
+138     avg_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+139     min_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+140     max_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+141     avg_sqi: Mapped[float | None] = mapped_column(Float, nullable=True)
+142     quality_flag: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+143 
+144     user: Mapped[User] = relationship(back_populates="sessions")
+145     device: Mapped[WearableDevice] = relationship(back_populates="sessions")
+146     readings: Mapped[list[SensorReading]] = relationship(
+147         back_populates="session",
+148         cascade="all, delete-orphan",
+149     )
+150     wellbeing_entries: Mapped[list[WellbeingEntry]] = relationship(
+151         back_populates="session",
+152     )
+153 
+154 
+155 class SensorReading(Base):
+156     """Individual pulse and IMU motion sample captured during a session."""
+157 
+158     __tablename__ = "sensor_readings"
+159 
+160     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+161     session_id: Mapped[int] = mapped_column(
+162         ForeignKey("measurement_sessions.id", ondelete="CASCADE"),
+163         index=True,
+164         nullable=False,
+165     )
+166     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+167     bpm: Mapped[float] = mapped_column(Float, nullable=False)
+168     ppg_raw: Mapped[float] = mapped_column(Float, nullable=False)
+169     accel_x: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+170     accel_y: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+171     accel_z: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+172     sqi_score: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+173     is_artifact: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+174 
+175     session: Mapped[MeasurementSession] = relationship(back_populates="readings")
+176 
+177 
+178 class DailyAggregate(Base):
+179     """Daily physiological summary metrics and gap statistics per user."""
+180 
+181     __tablename__ = "daily_aggregates"
+182     __table_args__ = (
+183         UniqueConstraint("user_id", "aggregate_date", name="uq_daily_aggregate_user_date"),
+184     )
+185 
+186     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+187     user_id: Mapped[int] = mapped_column(
+188         ForeignKey("users.id", ondelete="CASCADE"),
+189         index=True,
+190         nullable=False,
+191     )
+192     aggregate_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+193     resting_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+194     avg_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+195     activity_index: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+196     valid_sessions_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+197     missed_windows_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+198     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+199 
+200     user: Mapped[User] = relationship(back_populates="daily_aggregates")
+201 
+202 
+203 class WellbeingEntry(Base):
+204     """Subjective wellbeing diary record optionally linked to a session."""
+205 
+206     __tablename__ = "wellbeing_entries"
+207 
+208     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+209     user_id: Mapped[int] = mapped_column(
+210         ForeignKey("users.id", ondelete="CASCADE"),
+211         index=True,
+212         nullable=False,
+213     )
+214     session_id: Mapped[int | None] = mapped_column(
+215         ForeignKey("measurement_sessions.id", ondelete="SET NULL"),
+216         index=True,
+217         nullable=True,
+218     )
+219     entry_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+220     mood_score: Mapped[int] = mapped_column(Integer, nullable=False)
+221     stress_level: Mapped[int] = mapped_column(Integer, nullable=False)
+222     sleep_hours: Mapped[float] = mapped_column(Float, nullable=False)
+223     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+224     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+225 
+226     user: Mapped[User] = relationship(back_populates="wellbeing_entries")
+227     session: Mapped[MeasurementSession | None] = relationship(back_populates="wellbeing_entries")
+228 
+229 
+230 class AccessGrant(Base):
+231     """Delegated read-only history access granted to a trusted viewer."""
+232 
+233     __tablename__ = "access_grants"
+234 
+235     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+236     owner_user_id: Mapped[int] = mapped_column(
+237         ForeignKey("users.id", ondelete="CASCADE"),
+238         index=True,
+239         nullable=False,
+240     )
+241     viewer_email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+242     scope: Mapped[str] = mapped_column(String(64), default="read_history", nullable=False)
+243     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+244     is_revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+245     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+246 
+247     owner: Mapped[User] = relationship(back_populates="access_grants")
+248 
+249 
+250 class AuditLog(Base):
+251     """Audit trail of security-relevant and administrative operations."""
+252 
+253     __tablename__ = "audit_logs"
+254 
+255     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+256     user_id: Mapped[int | None] = mapped_column(
+257         ForeignKey("users.id", ondelete="SET NULL"),
+258         index=True,
+259         nullable=True,
+260     )
+261     action: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+262     entity_type: Mapped[str] = mapped_column(String(64), nullable=False)
+263     entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+264     details: Mapped[str | None] = mapped_column(Text, nullable=True)
+265     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+266 
+267     user: Mapped[User | None] = relationship(back_populates="audit_logs")
+
+
+ДОДАТОК Б
+Логіка взаємодії серверної частини з клієнтами (REST API)
+Б.1 Точка входу FastAPI та реєстрація маршрутів (app/main.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Task2/ark-pzpi-24-7-hnedych-kira-task2/app/main.py
+  1 """FastAPI application entry point for the PulseLog backend."""
+  2 
+  3 from __future__ import annotations
+  4 
+  5 from contextlib import asynccontextmanager
+  6 
+  7 from fastapi import FastAPI
+  8 
+  9 from app.config import settings
+ 10 from app.database import Base, engine
+ 11 from app.routers import access, auth, consents, devices, sessions, wellbeing
+ 12 
+ 13 
+ 14 @asynccontextmanager
+ 15 async def lifespan(_app: FastAPI):
+ 16     """Ensure database tables exist on application startup."""
+ 17     Base.metadata.create_all(bind=engine)
+ 18     yield
+ 19 
+ 20 
+ 21 app = FastAPI(
+ 22     title=settings.app_name,
+ 23     version=settings.app_version,
+ 24     description=(
+ 25         "REST API for the PulseLog wearable health monitoring prototype. "
+ 26         "Note: this educational prototype does not provide medical diagnoses."
+ 27     ),
+ 28     lifespan=lifespan,
+ 29 )
+ 30 
+ 31 app.include_router(auth.router)
+ 32 app.include_router(consents.router)
+ 33 app.include_router(devices.router)
+ 34 app.include_router(sessions.router)
+ 35 app.include_router(wellbeing.router)
+ 36 app.include_router(access.router)
+ 37 
+ 38 
+ 39 @app.get("/health", tags=["System"])
+ 40 def health_check() -> dict[str, str]:
+ 41     """Liveness probe endpoint."""
+ 42     return {"status": "ok", "service": settings.app_name}
+
+Б.2 Маршрутизатор сеансів вимірювання та показників сенсорів (app/routers/sessions.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Task2/ark-pzpi-24-7-hnedych-kira-task2/app/routers/sessions.py
+  1 """Measurement session and sensor reading batch endpoints."""
+  2 
+  3 from __future__ import annotations
+  4 
+  5 from datetime import datetime, timezone
+  6 
+  7 from fastapi import APIRouter, Depends, HTTPException, Response, status
+  8 from sqlalchemy import select
+  9 from sqlalchemy.orm import Session
+ 10 
+ 11 from app.database import get_db
+ 12 from app.models import MeasurementSession, SensorReading, User, WearableDevice
+ 13 from app.schemas import (
+ 14     SensorReadingBatchRequest,
+ 15     SensorReadingResponse,
+ 16     SessionCreateRequest,
+ 17     SessionResponse,
+ 18     SessionUpdateRequest,
+ 19 )
+ 20 from app.security import get_current_user
+ 21 
+ 22 router = APIRouter(prefix="/api/v1/sessions", tags=["Measurement Sessions & Readings"])
+ 23 
+ 24 
+ 25 def _get_owned_session(
+ 26     session_id: int,
+ 27     current_user: User,
+ 28     db: Session,
+ 29 ) -> MeasurementSession:
+ 30     """Fetch a measurement session and enforce ownership."""
+ 31     session_obj = db.get(MeasurementSession, session_id)
+ 32     if session_obj is None or session_obj.user_id != current_user.id:
+ 33         raise HTTPException(
+ 34             status_code=status.HTTP_404_NOT_FOUND,
+ 35             detail="Measurement session not found",
+ 36         )
+ 37     return session_obj
+ 38 
+ 39 
+ 40 @router.get("", response_model=list[SessionResponse])
+ 41 def list_sessions(
+ 42     current_user: User = Depends(get_current_user),
+ 43     db: Session = Depends(get_db),
+ 44 ) -> list[MeasurementSession]:
+ 45     """List measurement sessions for the current user ordered by start time."""
+ 46     stmt = (
+ 47         select(MeasurementSession)
+ 48         .where(MeasurementSession.user_id == current_user.id)
+ 49         .order_by(MeasurementSession.started_at.desc())
+ 50     )
+ 51     return list(db.scalars(stmt).all())
+ 52 
+ 53 
+ 54 @router.post("", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
+ 55 def create_session(
+ 56     payload: SessionCreateRequest,
+ 57     current_user: User = Depends(get_current_user),
+ 58     db: Session = Depends(get_db),
+ 59 ) -> MeasurementSession:
+ 60     """Start a new measurement session for an owned wearable device."""
+ 61     device = db.get(WearableDevice, payload.device_id)
+ 62     if device is None or device.user_id != current_user.id:
+ 63         raise HTTPException(
+ 64             status_code=status.HTTP_404_NOT_FOUND,
+ 65             detail="Wearable device not found",
+ 66         )
+ 67 
+ 68     session_obj = MeasurementSession(
+ 69         user_id=current_user.id,
+ 70         device_id=device.id,
+ 71         started_at=payload.started_at or datetime.now(timezone.utc),
+ 72     )
+ 73     db.add(session_obj)
+ 74     db.commit()
+ 75     db.refresh(session_obj)
+ 76     return session_obj
+ 77 
+ 78 
+ 79 @router.get("/{session_id}", response_model=SessionResponse)
+ 80 def get_session(
+ 81     session_id: int,
+ 82     current_user: User = Depends(get_current_user),
+ 83     db: Session = Depends(get_db),
+ 84 ) -> MeasurementSession:
+ 85     """Retrieve summary metadata for a measurement session."""
+ 86     return _get_owned_session(session_id, current_user, db)
+ 87 
+ 88 
+ 89 @router.patch("/{session_id}", response_model=SessionResponse)
+ 90 def update_session(
+ 91     session_id: int,
+ 92     payload: SessionUpdateRequest,
+ 93     current_user: User = Depends(get_current_user),
+ 94     db: Session = Depends(get_db),
+ 95 ) -> MeasurementSession:
+ 96     """Update status, end timestamp, or quality flag of a measurement session."""
+ 97     session_obj = _get_owned_session(session_id, current_user, db)
+ 98     for field, value in payload.model_dump(exclude_unset=True).items():
+ 99         setattr(session_obj, field, value)
+100     db.commit()
+101     db.refresh(session_obj)
+102     return session_obj
+103 
+104 
+105 @router.delete("/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+106 def delete_session(
+107     session_id: int,
+108     current_user: User = Depends(get_current_user),
+109     db: Session = Depends(get_db),
+110 ) -> Response:
+111     """Delete a measurement session and all associated sensor readings."""
+112     session_obj = _get_owned_session(session_id, current_user, db)
+113     db.delete(session_obj)
+114     db.commit()
+115     return Response(status_code=status.HTTP_204_NO_CONTENT)
+116 
+117 
+118 @router.post(
+119     "/{session_id}/readings",
+120     response_model=list[SensorReadingResponse],
+121     status_code=status.HTTP_201_CREATED,
+122 )
+123 def upload_sensor_readings(
+124     session_id: int,
+125     payload: SensorReadingBatchRequest,
+126     current_user: User = Depends(get_current_user),
+127     db: Session = Depends(get_db),
+128 ) -> list[SensorReading]:
+129     """Store a batch of pulse and IMU sensor readings and refresh session stats."""
+130     session_obj = _get_owned_session(session_id, current_user, db)
+131     created: list[SensorReading] = []
+132 
+133     for item in payload.readings:
+134         reading = SensorReading(
+135             session_id=session_obj.id,
+136             recorded_at=item.recorded_at,
+137             bpm=item.bpm,
+138             ppg_raw=item.ppg_raw,
+139             accel_x=item.accel_x,
+140             accel_y=item.accel_y,
+141             accel_z=item.accel_z,
+142             sqi_score=item.sqi_score,
+143             is_artifact=item.is_artifact,
+144         )
+145         db.add(reading)
+146         created.append(reading)
+147 
+148     db.flush()
+149 
+150     all_readings = list(
+151         db.scalars(
+152             select(SensorReading).where(SensorReading.session_id == session_obj.id)
+153         ).all()
+154     )
+155     valid = [r for r in all_readings if not r.is_artifact]
+156     if valid:
+157         bpms = [r.bpm for r in valid]
+158         session_obj.avg_bpm = round(sum(bpms) / len(bpms), 2)
+159         session_obj.min_bpm = min(bpms)
+160         session_obj.max_bpm = max(bpms)
+161     if all_readings:
+162         avg_sqi = sum(r.sqi_score for r in all_readings) / len(all_readings)
+163         session_obj.avg_sqi = round(avg_sqi, 3)
+164         session_obj.quality_flag = "good" if avg_sqi >= 0.7 else "low_quality"
+165 
+166     device = db.get(WearableDevice, session_obj.device_id)
+167     if device is not None:
+168         device.last_sync_at = datetime.now(timezone.utc)
+169 
+170     db.commit()
+171     for reading in created:
+172         db.refresh(reading)
+173     return created
+174 
+175 
+176 @router.get("/{session_id}/readings", response_model=list[SensorReadingResponse])
+177 def list_sensor_readings(
+178     session_id: int,
+179     current_user: User = Depends(get_current_user),
+180     db: Session = Depends(get_db),
+181 ) -> list[SensorReading]:
+182     """List raw sensor readings belonging to a measurement session."""
+183     session_obj = _get_owned_session(session_id, current_user, db)
+184     stmt = (
+185         select(SensorReading)
+186         .where(SensorReading.session_id == session_obj.id)
+187         .order_by(SensorReading.recorded_at.asc())
+188     )
+189     return list(db.scalars(stmt).all())
+

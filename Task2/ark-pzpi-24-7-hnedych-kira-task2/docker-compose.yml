@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: pulselog_db
+    environment:
+      POSTGRES_USER: pulselog
+      POSTGRES_PASSWORD: pulselog_secret
+      POSTGRES_DB: pulselog
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
