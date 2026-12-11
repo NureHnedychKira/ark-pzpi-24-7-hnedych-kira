@@ -1,0 +1,933 @@
+Харківський національний університет радіоелектроніки
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+
+
+
+
+
+ЗВІТ
+до лабораторної роботи № 3
+з дисципліни «Аналіз та рефакторинг коду програмного забезпечення»
+на тему: «Розробка бізнес-логіки та функцій адміністрування серверної частини програмної системи»
+
+
+
+
+
+Виконала ст. гр. ПЗПІ-24-7 Гнедич Кіра	Перевірив асистент кафедри ПІ Лапшин Д. Ю.
+
+
+
+
+
+Харків 2026
+
+ІСТОРІЯ ЗМІН
+Ім’я	Дата	Причина змін	Версія
+Гнедич Кіра	10.12.2026	Реалізовано математичну бізнес-логіку, i18n, функції адміністрування, діаграми та тести	1.0
+
+
+1 ЗАВДАННЯ
+     Метою лабораторної роботи № 3 є розроблення та програмна реалізація бізнес-логіки (математичних методів обробки користувацьких даних, локалізації та інтернаціоналізації) і вбудованих функцій адміністрування серверної частини програмної системи PulseLog, побудова UML-діаграм діяльності та взаємодії, а також перевірка коректності роботи реалізованих сервісів.
+
+2 ОПИС ІНЖЕНЕРНИХ РІШЕНЬ
+     2.1 Бізнес-логіка та математичні методи обробки даних
+     Бізнес-логіку винесено в окремий сервісний шар app/services/analytics.py, який відокремлений від маршрутизаторів FastAPI та може тестуватися ізольовано. Реалізовано чотири взаємопов’язані математичні алгоритми:
+     – Оцінка якості контакту сенсора (SQI) та виявлення артефактів руху (evaluate_reading_quality): для кожного вимірювання обчислюється модуль прискорення IMU за формулою sqrt(accel_x^2 + accel_y^2 + accel_z^2) та динамічне відхилення від 1g. Якщо відхилення перевищує поріг 0,85g, частота пульсу виходить за фізіологічні межі [38; 210] уд/хв або скоригований SQI падає нижче 0,65, запис автоматично отримує ознаку is_artifact = True та виключається з розрахунку статистики пульсу.
+     – Перерахунок денних агрегатів (recompute_daily_aggregate): на основі валідних записів sensor_readings за добу UTC обчислюються середній пульс (avg_bpm), пульс у спокої як 10-й перцентиль відсортованого ряду вимірювань (resting_bpm), нормований індекс рухової активності (activity_index у шкалі 0..100), кількість валідних сеансів і кількість пропущених вікон вимірювання (missed_windows_count).
+     – Аналіз індивідуальних тенденцій (compute_user_trends): для ковзного вікна тривалістю 14 днів обчислюються середнє значення та стандартне відхилення базової лінії, після чого визначається z-score останнього дня: z = (latest_bpm - mean_bpm) / std_bpm. Значення |z| >= 1,5 сигналізують про суттєве підвищення або зниження пульсу відносно особистої норми.
+     – Пояснюваний підсумок щоденника (build_diary_summary): формує структурований текстовий підсумок за обраний інтервал дат із точними посиланнями на ID сеансів, сумарною кількістю пропусків, середніми оцінками самопочуття й обов’язковим застереженням про відсутність медичних діагнозів.
+     Підтримку інтернаціоналізації та локалізації реалізовано в модулі app/services/i18n.py: підтримуються українська (uk) та англійська (en) локалі, перетворення часових міток UTC у локальний часовий пояс користувача через стандартний модуль zoneinfo, а також конвертація відстані (км/милі) і температури (градуси Цельсія/Фаренгейта). Повний лістинг модулів бізнес-логіки наведено у Додатку А.
+     2.2 UML-діаграма діяльності серверної частини
+     Послідовність етапів обробки вхідного пакету показників сенсорів, фільтрації артефактів, агрегації та аналізу трендів зображено на рисунку 2.1.
+Рисунок 2.1 – UML-діаграма діяльності серверної частини PulseLog
+     2.3 Функції адміністрування та захист даних
+     Адміністративні функції зосереджено в модулі app/services/admin.py та маршрутизаторі app/routers/admin.py. Усі кінцеві точки /api/v1/admin/* захищені залежністю require_admin (RBAC), яка перевіряє роль поточного користувача і повертає HTTP 403 Forbidden для звичайних облікових записів. Перелік нових кінцевих точок подано в таблиці 2.1.
+Таблиця 2.1 – Кінцеві точки бізнес-логіки та адміністрування (ЛР3)
+Метод	Шлях (Endpoint)	Доступ	Призначення
+POST	/api/v1/analytics/recompute	User / Admin	Перерахунок денного агрегату за датою UTC
+GET	/api/v1/analytics/trends	User / Admin	Обчислення 14-денної базової лінії та z-score
+GET	/api/v1/analytics/summary	User / Admin	Пояснюваний підсумок щоденника з ID сеансів
+GET	/api/v1/analytics/i18n/preview	User / Admin	Локалізація часу, мови та систем одиниць
+GET	/api/v1/analytics/gdpr/export	User / Admin	GDPR-експорт усіх персональних даних користувача
+GET	/api/v1/admin/users	Admin (RBAC)	Перелік усіх облікових записів системи
+PATCH	/api/v1/admin/users/{id}	Admin (RBAC)	Зміна ролі або блокування/активація користувача
+GET	/api/v1/admin/audit-logs	Admin (RBAC)	Перегляд журналу аудиту подій безпеки
+POST	/api/v1/admin/backup	Admin (RBAC)	Створення резервної копії БД із SHA-256
+GET	/api/v1/admin/export/csv	Admin (RBAC)	Експорт денних агрегатів у форматі CSV (UTF-8)
+POST	/api/v1/admin/import	Admin (RBAC)	Імпорт агрегатів і налаштувань із JSON
+GET / POST	/api/v1/admin/certificates(/rotate)	Admin (RBAC)	Перегляд та ротація метаданих TLS-сертифікатів
+
+     Кожна адміністративна операція (оновлення користувача, створення резервної копії, імпорт даних, ротація TLS-сертифіката) автоматично фіксується у таблиці audit_logs. Лістинги коду адміністрування наведено у Додатку Б.
+     2.4 UML-діаграма взаємодії серверної частини
+     Взаємодію між клієнтом, маршрутизаторами FastAPI, шаром автентифікації й RBAC, сервісами бізнес-логіки та адміністрування і базою даних зображено на рисунку 2.2.
+Рисунок 2.2 – UML-діаграма взаємодії серверної частини PulseLog
+     2.5 Перевірка роботи бізнес-логіки та адміністрування
+     Коректність усіх реалізованих алгоритмів підтверджено набором автоматизованих тестів у tests/test_lab3.py (разом із регресійними тестами tests/test_api.py виконано 9 із 9 тестів успішно). Перевірено математичну фільтрацію рухових артефактів IMU, перерахунок денних агрегатів і пропущених вікон, обчислення z-score за 14-денною базовою лінією, формування підсумку щоденника, локалізацію UK/EN і конвертацію одиниць, GDPR-експорт, відмову HTTP 403 для не-адміна, створення резервної копії з 64-символьним SHA-256, імпорт/експорт CSV, ротацію TLS-сертифіката та запис подій у журнал аудиту.
+
+3 ВИСНОВКИ
+     У межах лабораторної роботи № 3 розроблено та програмно реалізовано бізнес-логіку й засоби адміністрування серверної частини системи PulseLog. Впроваджено математичну оцінку якості контакту (SQI) з відсіюванням рухових артефактів IMU, розрахунок добових агрегатів із пульсом у спокої за 10-м перцентилем, 14-денний аналіз індивідуальних відхилень за z-score, пояснюваний підсумок щоденника та модуль інтернаціоналізації (UK/EN, UTC/локальний час, метрична/імперська системи).
+     Реалізовано повний контур адміністрування з рольовим розмежуванням доступу (RBAC), веденням журналу аудиту, створенням резервних копій із контрольною сумою SHA-256, експортом/імпортом даних, GDPR-вивантаженням та керуванням TLS-сертифікатами. Усі функції перевірено автоматизованими тестами pytest.
+
+4 ВИКОРИСТАНІ ДЖЕРЕЛА
+1. FastAPI Security and Dependency Injection Documentation. URL: https://fastapi.tiangolo.com/tutorial/security/ (дата звернення: 10.12.2026).
+2. Python Standard Library: zoneinfo and hashlib Documentation. URL: https://docs.python.org/3/library/ (дата звернення: 10.12.2026).
+3. Regulation (EU) 2016/679 (General Data Protection Regulation, GDPR). URL: https://gdpr-info.eu/ (дата звернення: 10.12.2026).
+4. UML 2.5.1 Specification: Activity and Sequence Diagrams. URL: https://www.omg.org/spec/UML/ (дата звернення: 10.12.2026).
+5. ДСТУ 3008:2015. Інформація та документація. Звіти у сфері науки і техніки. Структура та правила оформлювання. Київ : ДП «УкрНДНЦ», 2016. 31 с.
+
+ДОДАТОК А
+Бізнес-логіка та інтернаціоналізація серверної частини
+А.1 Математичні методи обробки даних (app/services/analytics.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Task3/ark-pzpi-24-7-hnedych-kira-task3/app/services/analytics.py
+  1 """Mathematical business logic for PulseLog wearable health monitoring."""
+  2 
+  3 from __future__ import annotations
+  4 
+  5 import math
+  6 from dataclasses import dataclass
+  7 from datetime import date, datetime, timedelta, timezone
+  8 
+  9 from sqlalchemy import select
+ 10 from sqlalchemy.orm import Session
+ 11 
+ 12 from app.models import (
+ 13     DailyAggregate,
+ 14     MeasurementSession,
+ 15     SensorReading,
+ 16     User,
+ 17     WellbeingEntry,
+ 18 )
+ 19 from app.services.i18n import translate
+ 20 
+ 21 GRAVITY_G = 1.0
+ 22 MOTION_ARTIFACT_THRESHOLD_G = 0.85
+ 23 MIN_VALID_SQI = 0.65
+ 24 MIN_PHYSIOLOGICAL_BPM = 38.0
+ 25 MAX_PHYSIOLOGICAL_BPM = 210.0
+ 26 EXPECTED_DAILY_WINDOWS = 4
+ 27 
+ 28 
+ 29 @dataclass(frozen=True)
+ 30 class ReadingQualityResult:
+ 31     """Evaluated signal quality index and artifact decision for one reading."""
+ 32 
+ 33     accel_magnitude: float
+ 34     motion_delta: float
+ 35     computed_sqi: float
+ 36     is_artifact: bool
+ 37 
+ 38 
+ 39 def evaluate_reading_quality(
+ 40     bpm: float,
+ 41     ppg_raw: float,
+ 42     accel_x: float,
+ 43     accel_y: float,
+ 44     accel_z: float,
+ 45     reported_sqi: float,
+ 46     reported_artifact: bool,
+ 47 ) -> ReadingQualityResult:
+ 48     """Compute IMU motion magnitude, adjusted SQI, and artifact flag.
+ 49 
+ 50     Motion artifacts are detected when dynamic acceleration deviates sharply
+ 51     from 1g gravity or when heart rate leaves physiological bounds.
+ 52     """
+ 53     magnitude = math.sqrt(accel_x**2 + accel_y**2 + accel_z**2)
+ 54     motion_delta = abs(magnitude - GRAVITY_G)
+ 55 
+ 56     # Penalize SQI proportionally to excess sensor motion
+ 57     motion_penalty = min(0.6, max(0.0, (motion_delta - 0.25) * 0.65))
+ 58     ppg_penalty = 0.25 if (ppg_raw <= 10.0 or ppg_raw >= 1020.0) else 0.0
+ 59     computed_sqi = round(max(0.0, min(1.0, reported_sqi - motion_penalty - ppg_penalty)), 3)
+ 60 
+ 61     out_of_bounds = bpm < MIN_PHYSIOLOGICAL_BPM or bpm > MAX_PHYSIOLOGICAL_BPM
+ 62     excessive_motion = motion_delta > MOTION_ARTIFACT_THRESHOLD_G
+ 63     is_artifact = bool(
+ 64         reported_artifact
+ 65         or out_of_bounds
+ 66         or excessive_motion
+ 67         or computed_sqi < MIN_VALID_SQI
+ 68     )
+ 69     return ReadingQualityResult(
+ 70         accel_magnitude=round(magnitude, 3),
+ 71         motion_delta=round(motion_delta, 3),
+ 72         computed_sqi=computed_sqi,
+ 73         is_artifact=is_artifact,
+ 74     )
+ 75 
+ 76 
+ 77 def _percentile(sorted_values: list[float], p: float) -> float:
+ 78     """Compute linear-interpolated percentile p in [0, 100] on sorted values."""
+ 79     if not sorted_values:
+ 80         return 0.0
+ 81     if len(sorted_values) == 1:
+ 82         return sorted_values[0]
+ 83     rank = (p / 100.0) * (len(sorted_values) - 1)
+ 84     low = int(math.floor(rank))
+ 85     high = int(math.ceil(rank))
+ 86     if low == high:
+ 87         return sorted_values[low]
+ 88     weight = rank - low
+ 89     return sorted_values[low] * (1.0 - weight) + sorted_values[high] * weight
+ 90 
+ 91 
+ 92 def recompute_daily_aggregate(
+ 93     db: Session,
+ 94     user_id: int,
+ 95     target_date: date,
+ 96 ) -> DailyAggregate:
+ 97     """Aggregate valid sensor readings and sessions for a single UTC date."""
+ 98     day_start = datetime.combine(target_date, datetime.min.time(), tzinfo=timezone.utc)
+ 99     day_end = day_start + timedelta(days=1)
+100 
+101     sessions = list(
+102         db.scalars(
+103             select(MeasurementSession).where(
+104                 MeasurementSession.user_id == user_id,
+105                 MeasurementSession.started_at >= day_start,
+106                 MeasurementSession.started_at < day_end,
+107             )
+108         ).all()
+109     )
+110     session_ids = [s.id for s in sessions]
+111 
+112     valid_readings: list[SensorReading] = []
+113     if session_ids:
+114         valid_readings = list(
+115             db.scalars(
+116                 select(SensorReading).where(
+117                     SensorReading.session_id.in_(session_ids),
+118                     SensorReading.is_artifact.is_(False),
+119                 )
+120             ).all()
+121         )
+122 
+123     valid_bpms = sorted(r.bpm for r in valid_readings)
+124     avg_bpm = round(sum(valid_bpms) / len(valid_bpms), 2) if valid_bpms else None
+125     resting_bpm = round(_percentile(valid_bpms, 10.0), 2) if valid_bpms else None
+126 
+127     if valid_readings:
+128         deltas = [
+129             abs(math.sqrt(r.accel_x**2 + r.accel_y**2 + r.accel_z**2) - GRAVITY_G)
+130             for r in valid_readings
+131         ]
+132         activity_index = round(min(100.0, (sum(deltas) / len(deltas)) * 100.0), 2)
+133     else:
+134         activity_index = 0.0
+135 
+136     valid_sessions_count = sum(1 for s in sessions if s.quality_flag != "low_quality")
+137     missed_windows = max(0, EXPECTED_DAILY_WINDOWS - len(sessions))
+138 
+139     existing = db.scalar(
+140         select(DailyAggregate).where(
+141             DailyAggregate.user_id == user_id,
+142             DailyAggregate.aggregate_date == target_date,
+143         )
+144     )
+145     if existing is None:
+146         existing = DailyAggregate(
+147             user_id=user_id,
+148             aggregate_date=target_date,
+149         )
+150         db.add(existing)
+151 
+152     existing.resting_bpm = resting_bpm
+153     existing.avg_bpm = avg_bpm
+154     existing.activity_index = activity_index
+155     existing.valid_sessions_count = valid_sessions_count
+156     existing.missed_windows_count = missed_windows
+157     existing.updated_at = datetime.now(timezone.utc)
+158     db.commit()
+159     db.refresh(existing)
+160     return existing
+161 
+162 
+163 def compute_user_trends(
+164     db: Session,
+165     user: User,
+166     window_days: int = 14,
+167 ) -> dict[str, object]:
+168     """Calculate rolling baseline mean, standard deviation, and latest z-score."""
+169     since_date = date.today() - timedelta(days=window_days)
+170     aggregates = list(
+171         db.scalars(
+172             select(DailyAggregate)
+173             .where(
+174                 DailyAggregate.user_id == user.id,
+175                 DailyAggregate.aggregate_date >= since_date,
+176                 DailyAggregate.avg_bpm.is_not(None),
+177             )
+178             .order_by(DailyAggregate.aggregate_date.asc())
+179         ).all()
+180     )
+181 
+182     if len(aggregates) < 2:
+183         return {
+184             "window_days": window_days,
+185             "days_analyzed": len(aggregates),
+186             "baseline_mean_bpm": aggregates[0].avg_bpm if aggregates else None,
+187             "baseline_std_bpm": 0.0,
+188             "latest_bpm": aggregates[-1].avg_bpm if aggregates else None,
+189             "z_score": 0.0,
+190             "status": "insufficient_data",
+191             "message": translate("trend_insufficient", user.locale),
+192             "disclaimer": translate("disclaimer", user.locale),
+193         }
+194 
+195     values = [float(a.avg_bpm) for a in aggregates if a.avg_bpm is not None]
+196     baseline_values = values[:-1]
+197     latest_bpm = values[-1]
+198 
+199     mean_bpm = sum(baseline_values) / len(baseline_values)
+200     variance = sum((v - mean_bpm) ** 2 for v in baseline_values) / len(baseline_values)
+201     std_bpm = math.sqrt(variance)
+202     z_score = (latest_bpm - mean_bpm) / std_bpm if std_bpm > 1e-6 else 0.0
+203 
+204     if z_score >= 1.5:
+205         status_key = "elevated"
+206         msg_key = "trend_elevated"
+207     elif z_score <= -1.5:
+208         status_key = "lowered"
+209         msg_key = "trend_lowered"
+210     else:
+211         status_key = "normal"
+212         msg_key = "trend_normal"
+213 
+214     return {
+215         "window_days": window_days,
+216         "days_analyzed": len(values),
+217         "baseline_mean_bpm": round(mean_bpm, 2),
+218         "baseline_std_bpm": round(std_bpm, 2),
+219         "latest_bpm": round(latest_bpm, 2),
+220         "z_score": round(z_score, 3),
+221         "status": status_key,
+222         "message": translate(msg_key, user.locale),
+223         "disclaimer": translate("disclaimer", user.locale),
+224     }
+225 
+226 
+227 def build_diary_summary(
+228     db: Session,
+229     user: User,
+230     start_date: date,
+231     end_date: date,
+232 ) -> dict[str, object]:
+233     """Generate an explainable non-diagnostic diary summary with session refs."""
+234     start_dt = datetime.combine(start_date, datetime.min.time(), tzinfo=timezone.utc)
+235     end_dt = datetime.combine(end_date + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+236 
+237     sessions = list(
+238         db.scalars(
+239             select(MeasurementSession)
+240             .where(
+241                 MeasurementSession.user_id == user.id,
+242                 MeasurementSession.started_at >= start_dt,
+243                 MeasurementSession.started_at < end_dt,
+244             )
+245             .order_by(MeasurementSession.started_at.asc())
+246         ).all()
+247     )
+248     wellbeing = list(
+249         db.scalars(
+250             select(WellbeingEntry)
+251             .where(
+252                 WellbeingEntry.user_id == user.id,
+253                 WellbeingEntry.entry_date >= start_date,
+254                 WellbeingEntry.entry_date <= end_date,
+255             )
+256             .order_by(WellbeingEntry.entry_date.asc())
+257         ).all()
+258     )
+259     aggregates = list(
+260         db.scalars(
+261             select(DailyAggregate).where(
+262                 DailyAggregate.user_id == user.id,
+263                 DailyAggregate.aggregate_date >= start_date,
+264                 DailyAggregate.aggregate_date <= end_date,
+265             )
+266         ).all()
+267     )
+268 
+269     session_ids = [s.id for s in sessions]
+270     total_gaps = sum(a.missed_windows_count for a in aggregates)
+271     avg_mood = (
+272         round(sum(w.mood_score for w in wellbeing) / len(wellbeing), 2)
+273         if wellbeing
+274         else 0.0
+275     )
+276     avg_sleep = (
+277         round(sum(w.sleep_hours for w in wellbeing) / len(wellbeing), 2)
+278         if wellbeing
+279         else 0.0
+280     )
+281 
+282     lines = [
+283         translate("summary_header", user.locale, start=start_date.isoformat(), end=end_date.isoformat()),
+284         translate(
+285             "summary_sessions",
+286             user.locale,
+287             count=len(sessions),
+288             ids=", ".join(f"#{sid}" for sid in session_ids) if session_ids else "none",
+289         ),
+290         translate("summary_gaps", user.locale, gaps=total_gaps),
+291         translate("summary_wellbeing", user.locale, mood=avg_mood, sleep=avg_sleep),
+292         translate("disclaimer", user.locale),
+293     ]
+294 
+295     return {
+296         "period_start": start_date.isoformat(),
+297         "period_end": end_date.isoformat(),
+298         "referenced_session_ids": session_ids,
+299         "missed_windows_total": total_gaps,
+300         "wellbeing_entries_count": len(wellbeing),
+301         "summary_text": " ".join(lines),
+302         "generator": "deterministic_fallback",
+303     }
+
+А.2 Модуль локалізації та інтернаціоналізації (app/services/i18n.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Task3/ark-pzpi-24-7-hnedych-kira-task3/app/services/i18n.py
+  1 """Internationalization (UK/EN), timezone conversion, and unit formatting."""
+  2 
+  3 from __future__ import annotations
+  4 
+  5 from datetime import datetime, timezone
+  6 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+  7 
+  8 MESSAGES: dict[str, dict[str, str]] = {
+  9     "uk": {
+ 10         "disclaimer": (
+ 11             "Примітка: навчальний прототип PulseLog призначений лише для "
+ 12             "самоспостереження та не встановлює медичних діагнозів."
+ 13         ),
+ 14         "trend_normal": "Показники пульсу перебувають у межах індивідуальної норми.",
+ 15         "trend_elevated": "Зафіксовано підвищення середнього пульсу відносно 14-денної базової лінії.",
+ 16         "trend_lowered": "Зафіксовано зниження середнього пульсу відносно 14-денної базової лінії.",
+ 17         "trend_insufficient": "Недостатньо історичних даних для обчислення індивідуального тренду.",
+ 18         "summary_header": "Підсумок щоденника за період {start} .. {end}",
+ 19         "summary_sessions": "Оброблено сеансів: {count} (посилання на ID: {ids}).",
+ 20         "summary_gaps": "Виявлено пропущених часових вікон: {gaps}.",
+ 21         "summary_wellbeing": "Середня оцінка самопочуття: {mood}/5, середній сон: {sleep} год.",
+ 22     },
+ 23     "en": {
+ 24         "disclaimer": (
+ 25             "Note: the PulseLog educational prototype is intended for personal "
+ 26             "tracking only and does not provide medical diagnoses."
+ 27         ),
+ 28         "trend_normal": "Heart rate metrics remain within the personal baseline range.",
+ 29         "trend_elevated": "Average heart rate is elevated relative to the 14-day personal baseline.",
+ 30         "trend_lowered": "Average heart rate is lower than the 14-day personal baseline.",
+ 31         "trend_insufficient": "Insufficient historical records to compute a personal trend.",
+ 32         "summary_header": "Diary summary for period {start} .. {end}",
+ 33         "summary_sessions": "Processed sessions: {count} (session IDs: {ids}).",
+ 34         "summary_gaps": "Detected missed measurement windows: {gaps}.",
+ 35         "summary_wellbeing": "Average mood score: {mood}/5, average sleep: {sleep} h.",
+ 36     },
+ 37 }
+ 38 
+ 39 
+ 40 def translate(key: str, locale: str = "uk", **kwargs: object) -> str:
+ 41     """Return a localized message string formatted with keyword parameters."""
+ 42     lang = locale if locale in MESSAGES else "uk"
+ 43     template = MESSAGES[lang].get(key, MESSAGES["en"].get(key, key))
+ 44     return template.format(**kwargs)
+ 45 
+ 46 
+ 47 def format_local_datetime(dt: datetime, timezone_name: str, locale: str = "uk") -> str:
+ 48     """Convert a UTC datetime into the user's local timezone and locale format."""
+ 49     aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+ 50     try:
+ 51         tz = ZoneInfo(timezone_name)
+ 52     except ZoneInfoNotFoundError:
+ 53         tz = timezone.utc
+ 54     local_dt = aware.astimezone(tz)
+ 55     if locale == "en":
+ 56         return local_dt.strftime("%Y-%m-%d %I:%M %p %Z")
+ 57     return local_dt.strftime("%d.%m.%Y %H:%M %Z")
+ 58 
+ 59 
+ 60 def convert_distance(km: float, unit_system: str = "metric") -> tuple[float, str]:
+ 61     """Convert kilometers into metric (km) or imperial (mi) units."""
+ 62     if unit_system == "imperial":
+ 63         return round(km * 0.621371, 2), "mi"
+ 64     return round(km, 2), "km"
+ 65 
+ 66 
+ 67 def convert_temperature(celsius: float, unit_system: str = "metric") -> tuple[float, str]:
+ 68     """Convert Celsius temperature into metric (C) or imperial (F) units."""
+ 69     if unit_system == "imperial":
+ 70         return round(celsius * 9.0 / 5.0 + 32.0, 1), "F"
+ 71     return round(celsius, 1), "C"
+
+
+ДОДАТОК Б
+Функції адміністрування серверної частини
+Б.1 Сервіси резервного копіювання, експорту/імпорту, GDPR і сертифікатів (app/services/admin.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Task3/ark-pzpi-24-7-hnedych-kira-task3/app/services/admin.py
+  1 """Administration services: backups, export/import, GDPR, and TLS certificates."""
+  2 
+  3 from __future__ import annotations
+  4 
+  5 import csv
+  6 import hashlib
+  7 import io
+  8 import json
+  9 from datetime import date, datetime, timedelta, timezone
+ 10 
+ 11 from sqlalchemy import select
+ 12 from sqlalchemy.orm import Session
+ 13 
+ 14 from app.models import (
+ 15     AuditLog,
+ 16     DailyAggregate,
+ 17     GdprConsent,
+ 18     MeasurementSession,
+ 19     SensorReading,
+ 20     User,
+ 21     WearableDevice,
+ 22     WellbeingEntry,
+ 23 )
+ 24 
+ 25 # In-memory TLS certificate registry (for runtime rotation and status checks)
+ 26 _CERTIFICATE_REGISTRY: dict[str, dict[str, str]] = {
+ 27     "primary": {
+ 28         "common_name": "api.pulselog.local",
+ 29         "issuer": "PulseLog Internal CA",
+ 30         "valid_from": "2026-01-01T00:00:00Z",
+ 31         "valid_until": "2027-01-01T00:00:00Z",
+ 32         "fingerprint_sha256": hashlib.sha256(b"pulselog-primary-cert-v1").hexdigest(),
+ 33         "status": "active",
+ 34     }
+ 35 }
+ 36 
+ 37 
+ 38 def record_audit_event(
+ 39     db: Session,
+ 40     user_id: int | None,
+ 41     action: str,
+ 42     entity_type: str,
+ 43     entity_id: str | None = None,
+ 44     details: str | None = None,
+ 45 ) -> AuditLog:
+ 46     """Persist an administrative or security audit event."""
+ 47     entry = AuditLog(
+ 48         user_id=user_id,
+ 49         action=action,
+ 50         entity_type=entity_type,
+ 51         entity_id=entity_id,
+ 52         details=details,
+ 53     )
+ 54     db.add(entry)
+ 55     db.commit()
+ 56     db.refresh(entry)
+ 57     return entry
+ 58 
+ 59 
+ 60 def create_database_backup(db: Session, admin_user_id: int) -> dict[str, object]:
+ 61     """Serialize core tables into a checksummed JSON backup snapshot."""
+ 62     users = list(db.scalars(select(User)).all())
+ 63     devices = list(db.scalars(select(WearableDevice)).all())
+ 64     sessions = list(db.scalars(select(MeasurementSession)).all())
+ 65     aggregates = list(db.scalars(select(DailyAggregate)).all())
+ 66 
+ 67     snapshot = {
+ 68         "generated_at": datetime.now(timezone.utc).isoformat(),
+ 69         "counts": {
+ 70             "users": len(users),
+ 71             "wearable_devices": len(devices),
+ 72             "measurement_sessions": len(sessions),
+ 73             "daily_aggregates": len(aggregates),
+ 74         },
+ 75         "users": [
+ 76             {
+ 77                 "id": u.id,
+ 78                 "email": u.email,
+ 79                 "full_name": u.full_name,
+ 80                 "role": u.role,
+ 81                 "locale": u.locale,
+ 82                 "timezone_name": u.timezone_name,
+ 83                 "unit_system": u.unit_system,
+ 84                 "is_active": u.is_active,
+ 85             }
+ 86             for u in users
+ 87         ],
+ 88         "wearable_devices": [
+ 89             {
+ 90                 "id": d.id,
+ 91                 "user_id": d.user_id,
+ 92                 "device_uid": d.device_uid,
+ 93                 "name": d.name,
+ 94                 "firmware_version": d.firmware_version,
+ 95                 "status": d.status,
+ 96             }
+ 97             for d in devices
+ 98         ],
+ 99         "daily_aggregates": [
+100             {
+101                 "user_id": a.user_id,
+102                 "aggregate_date": a.aggregate_date.isoformat(),
+103                 "resting_bpm": a.resting_bpm,
+104                 "avg_bpm": a.avg_bpm,
+105                 "activity_index": a.activity_index,
+106                 "valid_sessions_count": a.valid_sessions_count,
+107                 "missed_windows_count": a.missed_windows_count,
+108             }
+109             for a in aggregates
+110         ],
+111     }
+112 
+113     canonical_json = json.dumps(snapshot, sort_keys=True, ensure_ascii=False)
+114     checksum = hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
+115 
+116     record_audit_event(
+117         db,
+118         user_id=admin_user_id,
+119         action="admin.backup.create",
+120         entity_type="database",
+121         details=f"SHA-256={checksum[:16]}...",
+122     )
+123     return {"checksum_sha256": checksum, "snapshot": snapshot}
+124 
+125 
+126 def export_aggregates_csv(db: Session) -> str:
+127     """Export all daily aggregates as a UTF-8 CSV string."""
+128     aggregates = list(
+129         db.scalars(
+130             select(DailyAggregate).order_by(DailyAggregate.aggregate_date.desc())
+131         ).all()
+132     )
+133     buf = io.StringIO()
+134     writer = csv.writer(buf)
+135     writer.writerow(
+136         [
+137             "user_id",
+138             "aggregate_date",
+139             "resting_bpm",
+140             "avg_bpm",
+141             "activity_index",
+142             "valid_sessions_count",
+143             "missed_windows_count",
+144         ]
+145     )
+146     for agg in aggregates:
+147         writer.writerow(
+148             [
+149                 agg.user_id,
+150                 agg.aggregate_date.isoformat(),
+151                 agg.resting_bpm,
+152                 agg.avg_bpm,
+153                 agg.activity_index,
+154                 agg.valid_sessions_count,
+155                 agg.missed_windows_count,
+156             ]
+157         )
+158     return buf.getvalue()
+159 
+160 
+161 def import_system_settings_and_aggregates(
+162     db: Session,
+163     admin_user_id: int,
+164     records: list[dict[str, object]],
+165 ) -> int:
+166     """Import or update daily aggregate records from a JSON payload."""
+167     imported = 0
+168     for item in records:
+169         uid = int(item["user_id"])
+170         agg_date = date.fromisoformat(str(item["aggregate_date"]))
+171         existing = db.scalar(
+172             select(DailyAggregate).where(
+173                 DailyAggregate.user_id == uid,
+174                 DailyAggregate.aggregate_date == agg_date,
+175             )
+176         )
+177         if existing is None:
+178             existing = DailyAggregate(user_id=uid, aggregate_date=agg_date)
+179             db.add(existing)
+180         existing.resting_bpm = float(item["resting_bpm"]) if item.get("resting_bpm") is not None else None
+181         existing.avg_bpm = float(item["avg_bpm"]) if item.get("avg_bpm") is not None else None
+182         existing.activity_index = float(item.get("activity_index", 0.0))
+183         existing.valid_sessions_count = int(item.get("valid_sessions_count", 0))
+184         existing.missed_windows_count = int(item.get("missed_windows_count", 0))
+185         existing.updated_at = datetime.now(timezone.utc)
+186         imported += 1
+187 
+188     db.commit()
+189     record_audit_event(
+190         db,
+191         user_id=admin_user_id,
+192         action="admin.data.import",
+193         entity_type="daily_aggregates",
+194         details=f"Imported {imported} records",
+195     )
+196     return imported
+197 
+198 
+199 def export_user_gdpr_package(db: Session, user: User) -> dict[str, object]:
+200     """Assemble a complete GDPR personal data export package for one user."""
+201     consents = list(
+202         db.scalars(select(GdprConsent).where(GdprConsent.user_id == user.id)).all()
+203     )
+204     devices = list(
+205         db.scalars(select(WearableDevice).where(WearableDevice.user_id == user.id)).all()
+206     )
+207     sessions = list(
+208         db.scalars(
+209             select(MeasurementSession).where(MeasurementSession.user_id == user.id)
+210         ).all()
+211     )
+212     wellbeing = list(
+213         db.scalars(
+214             select(WellbeingEntry).where(WellbeingEntry.user_id == user.id)
+215         ).all()
+216     )
+217     readings_count = len(
+218         list(
+219             db.scalars(
+220                 select(SensorReading.id)
+221                 .join(MeasurementSession, SensorReading.session_id == MeasurementSession.id)
+222                 .where(MeasurementSession.user_id == user.id)
+223             ).all()
+224         )
+225     )
+226 
+227     return {
+228         "exported_at": datetime.now(timezone.utc).isoformat(),
+229         "profile": {
+230             "id": user.id,
+231             "email": user.email,
+232             "full_name": user.full_name,
+233             "locale": user.locale,
+234             "timezone_name": user.timezone_name,
+235             "unit_system": user.unit_system,
+236         },
+237         "consents": [
+238             {"consent_type": c.consent_type, "is_granted": c.is_granted}
+239             for c in consents
+240         ],
+241         "devices": [
+242             {"device_uid": d.device_uid, "name": d.name, "status": d.status}
+243             for d in devices
+244         ],
+245         "sessions_count": len(sessions),
+246         "sensor_readings_count": readings_count,
+247         "wellbeing_entries": [
+248             {
+249                 "entry_date": w.entry_date.isoformat(),
+250                 "mood_score": w.mood_score,
+251                 "stress_level": w.stress_level,
+252                 "sleep_hours": w.sleep_hours,
+253                 "notes": w.notes,
+254             }
+255             for w in wellbeing
+256         ],
+257     }
+258 
+259 
+260 def list_certificates() -> list[dict[str, str]]:
+261     """Return metadata for registered TLS certificates."""
+262     return [{"alias": k, **v} for k, v in _CERTIFICATE_REGISTRY.items()]
+263 
+264 
+265 def rotate_certificate(
+266     db: Session,
+267     admin_user_id: int,
+268     alias: str,
+269     common_name: str,
+270     issuer: str,
+271     validity_days: int = 365,
+272 ) -> dict[str, str]:
+273     """Register or rotate a TLS certificate metadata record."""
+274     now = datetime.now(timezone.utc)
+275     fingerprint = hashlib.sha256(
+276         f"{alias}:{common_name}:{issuer}:{now.isoformat()}".encode("utf-8")
+277     ).hexdigest()
+278     cert = {
+279         "common_name": common_name,
+280         "issuer": issuer,
+281         "valid_from": now.isoformat(),
+282         "valid_until": (now + timedelta(days=validity_days)).isoformat(),
+283         "fingerprint_sha256": fingerprint,
+284         "status": "active",
+285     }
+286     _CERTIFICATE_REGISTRY[alias] = cert
+287     record_audit_event(
+288         db,
+289         user_id=admin_user_id,
+290         action="admin.certificate.rotate",
+291         entity_type="tls_certificate",
+292         entity_id=alias,
+293         details=f"CN={common_name}, SHA256={fingerprint[:16]}...",
+294     )
+295     return {"alias": alias, **cert}
+
+Б.2 Маршрутизатор адміністрування з RBAC (app/routers/admin.py)
+GitHub репозиторій: https://github.com/NureHnedychKira/ark-pzpi-24-7-hnedych-kira/blob/main/Task3/ark-pzpi-24-7-hnedych-kira-task3/app/routers/admin.py
+  1 """Administrative endpoints protected by role-based access control (RBAC)."""
+  2 
+  3 from __future__ import annotations
+  4 
+  5 from fastapi import APIRouter, Depends, HTTPException, Response, status
+  6 from pydantic import BaseModel, Field
+  7 from sqlalchemy import select
+  8 from sqlalchemy.orm import Session
+  9 
+ 10 from app.database import get_db
+ 11 from app.models import AuditLog, User
+ 12 from app.schemas import UserResponse
+ 13 from app.security import require_admin
+ 14 from app.services.admin import (
+ 15     create_database_backup,
+ 16     export_aggregates_csv,
+ 17     import_system_settings_and_aggregates,
+ 18     list_certificates,
+ 19     record_audit_event,
+ 20     rotate_certificate,
+ 21 )
+ 22 
+ 23 router = APIRouter(prefix="/api/v1/admin", tags=["System Administration"])
+ 24 
+ 25 
+ 26 class AdminUserUpdateRequest(BaseModel):
+ 27     role: str | None = Field(default=None, pattern="^(user|admin)$")
+ 28     is_active: bool | None = None
+ 29 
+ 30 
+ 31 class ImportAggregatesRequest(BaseModel):
+ 32     records: list[dict[str, object]] = Field(min_length=1)
+ 33 
+ 34 
+ 35 class CertificateRotateRequest(BaseModel):
+ 36     alias: str = Field(min_length=2, max_length=64)
+ 37     common_name: str = Field(min_length=3, max_length=128)
+ 38     issuer: str = Field(default="PulseLog Internal CA", max_length=128)
+ 39     validity_days: int = Field(default=365, ge=30, le=825)
+ 40 
+ 41 
+ 42 @router.get("/users", response_model=list[UserResponse])
+ 43 def admin_list_users(
+ 44     _admin: User = Depends(require_admin),
+ 45     db: Session = Depends(get_db),
+ 46 ) -> list[User]:
+ 47     """List all registered user accounts."""
+ 48     return list(db.scalars(select(User).order_by(User.id.asc())).all())
+ 49 
+ 50 
+ 51 @router.patch("/users/{user_id}", response_model=UserResponse)
+ 52 def admin_update_user(
+ 53     user_id: int,
+ 54     payload: AdminUserUpdateRequest,
+ 55     admin: User = Depends(require_admin),
+ 56     db: Session = Depends(get_db),
+ 57 ) -> User:
+ 58     """Update a user's role or activation state and write an audit log entry."""
+ 59     target = db.get(User, user_id)
+ 60     if target is None:
+ 61         raise HTTPException(
+ 62             status_code=status.HTTP_404_NOT_FOUND,
+ 63             detail="User not found",
+ 64         )
+ 65     updates = payload.model_dump(exclude_unset=True)
+ 66     for field, value in updates.items():
+ 67         setattr(target, field, value)
+ 68     db.commit()
+ 69     db.refresh(target)
+ 70 
+ 71     record_audit_event(
+ 72         db,
+ 73         user_id=admin.id,
+ 74         action="admin.user.update",
+ 75         entity_type="user",
+ 76         entity_id=str(target.id),
+ 77         details=str(updates),
+ 78     )
+ 79     return target
+ 80 
+ 81 
+ 82 @router.get("/audit-logs")
+ 83 def admin_list_audit_logs(
+ 84     limit: int = 50,
+ 85     _admin: User = Depends(require_admin),
+ 86     db: Session = Depends(get_db),
+ 87 ) -> list[dict[str, object]]:
+ 88     """Return recent security and administrative audit events."""
+ 89     logs = list(
+ 90         db.scalars(
+ 91             select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit)
+ 92         ).all()
+ 93     )
+ 94     return [
+ 95         {
+ 96             "id": log.id,
+ 97             "user_id": log.user_id,
+ 98             "action": log.action,
+ 99             "entity_type": log.entity_type,
+100             "entity_id": log.entity_id,
+101             "details": log.details,
+102             "created_at": log.created_at.isoformat(),
+103         }
+104         for log in logs
+105     ]
+106 
+107 
+108 @router.post("/backup")
+109 def admin_create_backup(
+110     admin: User = Depends(require_admin),
+111     db: Session = Depends(get_db),
+112 ) -> dict[str, object]:
+113     """Generate a SHA-256 checksummed JSON backup of database records."""
+114     return create_database_backup(db, admin_user_id=admin.id)
+115 
+116 
+117 @router.get("/export/csv")
+118 def admin_export_csv(
+119     _admin: User = Depends(require_admin),
+120     db: Session = Depends(get_db),
+121 ) -> Response:
+122     """Export daily aggregates as UTF-8 CSV."""
+123     csv_body = export_aggregates_csv(db)
+124     return Response(
+125         content=csv_body,
+126         media_type="text/csv; charset=utf-8",
+127         headers={"Content-Disposition": "attachment; filename=daily_aggregates.csv"},
+128     )
+129 
+130 
+131 @router.post("/import")
+132 def admin_import_aggregates(
+133     payload: ImportAggregatesRequest,
+134     admin: User = Depends(require_admin),
+135     db: Session = Depends(get_db),
+136 ) -> dict[str, int]:
+137     """Import daily aggregates from a JSON payload."""
+138     count = import_system_settings_and_aggregates(
+139         db,
+140         admin_user_id=admin.id,
+141         records=payload.records,
+142     )
+143     return {"imported_records": count}
+144 
+145 
+146 @router.get("/certificates")
+147 def admin_list_certificates(
+148     _admin: User = Depends(require_admin),
+149 ) -> list[dict[str, str]]:
+150     """List registered TLS certificates and validity metadata."""
+151     return list_certificates()
+152 
+153 
+154 @router.post("/certificates/rotate")
+155 def admin_rotate_certificate(
+156     payload: CertificateRotateRequest,
+157     admin: User = Depends(require_admin),
+158     db: Session = Depends(get_db),
+159 ) -> dict[str, str]:
+160     """Register or rotate a TLS certificate metadata entry."""
+161     return rotate_certificate(
+162         db,
+163         admin_user_id=admin.id,
+164         alias=payload.alias,
+165         common_name=payload.common_name,
+166         issuer=payload.issuer,
+167         validity_days=payload.validity_days,
+168     )
+
